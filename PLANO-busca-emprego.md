@@ -1,0 +1,384 @@
+# Plano v4: sistema de busca de emprego (scripts primeiro, IA só onde for preciso, várias pessoas)
+
+Objetivo: cada pessoa envia o currículo e responde algumas perguntas. O sistema busca vagas e gera uma versão do currículo ajustada para cada vaga. O envio das candidaturas é sempre manual.
+
+O sistema atende várias pessoas, cada uma com a própria escolaridade, os próprios cargos desejados e os próprios filtros (tipo de contrato, modalidade, nível, idiomas, salário). Nenhum filtro é fixo: todos vêm do `perfil.yml` de cada pessoa. O primeiro perfil previsto foi: CLT, 100% remoto, ensino médio, sem língua estrangeira.
+
+**Mudança da v3 para a v4:** a IA passa a ser usada só quando é estritamente necessária (entender texto livre ou escrever). Tudo o que é regra fixa, conta, cópia de dados ou organização de arquivos vai para scripts Python, que dão sempre o mesmo resultado, não gastam tokens e podem rodar sozinhos (ex.: busca diária agendada). Os agentes "buscador" e "triador" deixam de existir como agentes de IA.
+
+## 1. Princípio: script primeiro, IA só onde for preciso
+
+Use **script** quando a tarefa:
+- segue uma regra que dá para escrever (filtro, conta, data, comparação de número ou palavra);
+- lê dados já organizados (API, campo de formulário, YAML, CSV);
+- organiza arquivos, pastas e formatos (PDF/DOCX para texto, Markdown para DOCX).
+
+Use **IA** só quando a tarefa:
+- precisa entender texto livre (currículo, descrição da vaga);
+- precisa escrever texto novo (currículo ajustado, mensagem, follow-up, preparação para entrevista);
+- precisa de julgamento que não cabe em regra (ex.: "esse cargo combina com a experiência da pessoa?").
+
+Regra de ouro: a IA devolve **dados simples** (sim/não, listas, classificações) sempre que possível, e o script faz as contas e grava os arquivos finais. Assim a IA nunca decide a nota sozinha nem escreve em arquivos compartilhados.
+
+## 2. Fluxo completo
+
+```
+[0] jf.py novo "Nome"         (script) cria pessoas/<id>/ e deixa a pessoa ativa
+        │
+[1] Pessoa coloca o currículo em pessoas/<id>/entrada/  (PDF, DOCX, MD ou TXT)
+        │
+[2] jf.py curriculo           (script) converte PDF/DOCX em texto
+    jf.py formulario          (script) gera o formulário fixo de perguntas
+    Pessoa responde o formulário
+    jf.py preferencias        (script) grava a parte fixa do perfil.yml a partir do formulário
+    /setup → perfilador       (IA) lê currículo + respostas, aponta lacunas,
+                                   grava curriculo-base.md e as listas de habilidades
+    jf.py validar             (script) confere o perfil.yml
+        │
+[3] jf.py buscar              (script) busca nas fontes com acesso organizado e nos
+                                   e-mails de alerta → vagas/bruto/<fonte>.json
+    jf.py filtrar             (script) deduplica e aplica os filtros objetivos
+                                   → vagas/candidatas.json + descartadas.csv
+    /triar → leitor de vagas  (IA) só para as candidatas: extrai requisitos,
+                                   classifica tem / não tem / incerto, julga o cargo
+                                   → vagas/avaliacao/<vaga>.json
+    jf.py nota                (script) soma a nota A–D, agrupa perguntas
+                                   → vagas.csv + perguntas.md
+        │
+[3b] Requisitos incertos → o agente principal pergunta (uma rodada, agrupada)
+     → respostas.md → perfilador atualiza → jf.py nota reavalia só as "perguntar"
+        │
+[4] Pessoa escolhe as vagas (ou "todas A e B")
+        │
+[5] jf.py preparar <vaga>     (script) cria a pasta da candidatura e o vaga.md
+    /apply → redator          (IA) escreve curriculo.md e mensagem.md
+    jf.py conferir <vaga>     (script) trava contra invenção e checagens fixas
+    revisor                   (IA, opcional) só o que o script não pega
+    jf.py docx <vaga>         (script) gera curriculo.docx
+        │
+[6] Pessoa revisa e envia. jf.py pendentes (script) lista o que precisa de
+    follow-up; /followup e /interview (IA) escrevem os textos.
+```
+
+Todos os comandos trabalham com a pessoa ativa (seção 4.1). Os caminhos são relativos a `pessoas/<id>/`.
+
+## 3. Divisão entre script e IA, etapa por etapa
+
+| Etapa | Script (sem IA) | IA |
+|---|---|---|
+| Pessoas e pastas | cadastrar, listar, trocar, mostrar a pessoa ativa | nada |
+| Setup | converter PDF/DOCX em texto; gerar e ler o formulário fixo; gravar as preferências no `perfil.yml`; validar | ler o currículo, apontar lacunas, escrever o `curriculo-base.md` e as listas de habilidades |
+| Busca | APIs públicas das fontes (se os termos de uso permitirem); leitura dos e-mails de alerta; registrar URL e data de coleta | só para fonte sem acesso organizado, e só se valer o custo |
+| Triagem | deduplicar; descartar por data, palavras eliminatórias, cargos descartados, salário numérico, contrato e modalidade (quando vêm em campo próprio), sinais óbvios de golpe; somar a nota; agrupar perguntas; gravar os CSVs | extrair requisitos do texto livre; classificar tem / não tem / incerto; julgar compatibilidade do cargo; marcar "remoto" ambíguo |
+| Candidatura | criar pasta e `vaga.md`; conferir 1 página, empresa e cargo na mensagem, palavras-chave; **checar se toda data, empresa e ferramenta do texto existe no currículo base**; gerar o DOCX | escrever currículo e mensagem; revisão opcional de sentido (exageros) |
+| Acompanhamento | atualizar `acompanhamento.md`; listar candidaturas sem resposta há mais de X dias; agendar a busca diária no Agendador de Tarefas do Windows | textos de follow-up e preparação para entrevista |
+
+Correção de português: **LanguageTool rodando no próprio computador** (decidido e instalado em 2026-12-15: Java Temurin 21 + pacote Python `language_tool_python`, idioma `pt-BR`). Faz parte do `jf.py conferir`, sem IA. O serviço online do LanguageTool não deve ser usado, porque mandaria o currículo para fora.
+
+## 4. Perguntas do setup (formulário fixo, uma rodada só)
+
+1. Cargos que quer e cargos que descarta.
+2. Tipos de contrato aceitos (CLT, PJ, estágio, temporário, jovem aprendiz, autônomo).
+3. Modalidade (remoto, híbrido, presencial) e, se não for só remoto, as cidades aceitas.
+4. Nível da vaga (primeiro emprego, estágio, júnior, pleno, sênior).
+5. Cidade, fuso, horários e escalas aceitos.
+6. Salário mínimo aceito e benefícios essenciais.
+7. Escolaridade (com curso e previsão de término, se estiver estudando) e idiomas com o nível.
+8. Experiências, cursos, ferramentas e certificados que não estão no currículo.
+9. Computador e internet próprios (só se aceitar remoto).
+10. Palavras que devem eliminar a vaga (ex.: "comissão", "meta agressiva").
+11. Link do LinkedIn, se tiver.
+
+As perguntas 1 a 7, 9, 10 e 11 têm resposta curta ou de escolha, então viram um **formulário fixo** gerado e lido por script (`jf.py formulario` e `jf.py preferencias`), sem IA. As opções vêm com explicação simples (ex.: "PJ (você emite nota fiscal como empresa)").
+
+A IA entra só na pergunta 8 e nas lacunas do currículo: o perfilador lê o currículo e grava em `entrada/analise.md` as dúvidas específicas daquela pessoa (ex.: "o currículo diz 'atendimento' em 2021, mas não diz a empresa"). Se o currículo já responde uma pergunta, ela vira confirmação.
+
+Regra: a IA só usa o que estiver no currículo ou nas respostas. Se faltar informação, pergunta de novo.
+
+## 5. Estrutura do projeto
+
+```
+JobFinder/
+├── CLAUDE.md                  # regras fixas
+├── pyproject.toml  uv.lock    # projeto, dependências fixadas (uv) e config de ruff/mypy/pytest/bandit
+├── .pre-commit-config.yaml    # checagens automáticas antes de cada commit
+├── jf.py                      # atalho: python jf.py <comando> (chama src/jobfinder/cli.py)
+├── src/jobfinder/
+│   ├── dominio/               # regras puras: perfil, pessoa, vaga, lista de vagas, controle, erros
+│   ├── servicos/              # casos de uso: pessoas, busca (depois: filtrar, nota, candidatura)
+│   ├── infra/                 # arquivos, CSV, HTTP (navegador educado), DOCX
+│   │   └── fontes/            # um robô por plataforma (gupy.py, n99jobs.py; depois email_alertas.py)
+│   ├── contratos.py           # Protocols entre as camadas
+│   └── cli.py                 # linha de comando (logging, nunca print)
+├── tests/unit/  tests/integracao/   # pytest, sem internet
+├── .pessoa-ativa              # id da pessoa ativa (gravado pelo jf.py)
+├── modelos/
+│   ├── perfil-modelo.yml      # formato e valores aceitos do perfil.yml
+│   ├── formulario.md          # formulário fixo do setup
+│   └── curriculo.docx         # modelo visual do currículo exportado
+├── pessoas/
+│   └── <id>/
+│       ├── info.yml           # nome e data de cadastro
+│       ├── entrada/           # currículo original, curriculo.txt, formulario.md, analise.md, respostas.md
+│       ├── perfil.yml         # preferências (script) + habilidades (perfilador)
+│       ├── curriculo-base.md  # currículo mestre, fonte única de verdade
+│       ├── vagas/
+│       │   ├── bruto/<fonte>.json   # saída de cada fonte (script)
+│       │   ├── candidatas.json      # vagas que passaram nos filtros objetivos (script)
+│       │   ├── avaliacao/<vaga>.json # leitura da IA, uma por vaga
+│       │   ├── vagas.csv            # lista de vagas com nota e status; abre no Excel (script)
+│       │   ├── descartadas.csv      # com o motivo (script)
+│       │   └── perguntas.md         # requisitos incertos agrupados (script)
+│       ├── candidaturas/
+│       │   └── AAAA-MM-DD-empresa-cargo/
+│       │       ├── vaga.md  curriculo.md  curriculo.docx  mensagem.md
+│       │       ├── conferencia.md   # resultado do jf.py conferir
+│       │       └── revisao.md       # parecer do revisor (se usado)
+│       └── acompanhamento.md
+└── .claude/
+    ├── commands/  pessoa.md  setup.md  triar.md  apply.md  interview.md  followup.md
+    └── agents/    perfilador.md  leitor-vagas.md  redator.md  revisor.md
+```
+
+### 5.1 Várias pessoas sem confusão
+
+- **Pessoa ativa.** O `jf.py` guarda em `.pessoa-ativa` com quem o sistema está trabalhando. `/pessoa` lista, cadastra (`/pessoa nova Nome`) e troca (`/pessoa <id>`).
+- **Identificação sempre visível.** Todo comando começa com `python jf.py ativa`, e a resposta começa com "Pessoa: <nome>". Sem pessoa ativa, o sistema pergunta e não adivinha.
+- **Isolamento.** Cada script e cada agente recebe a pasta da pessoa e só lê e grava dentro dela.
+- **Nomes iguais.** Se já existe uma pessoa com o mesmo id, o script cria `nome-2` e avisa.
+- **Privacidade.** Os dados pessoais ficam só em `pessoas/`, que está no `.gitignore`.
+- Para acesso de cada pessoa só aos próprios dados, ver a seção 12 (login).
+
+## 6. CLAUDE.md (regras fixas)
+
+As regras ficam no próprio `CLAUDE.md`, para não haver duas versões. Resumo: uma pessoa por vez e com isolamento total; português do Brasil em linguagem simples; nunca inventar dados; nunca enviar nada; não contornar login nem captcha; registrar a fonte de cada vaga; vaga ambígua vai para "verificar"; requisito incerto vai para "perguntar" antes de julgar; **script primeiro, IA só onde for preciso**.
+
+## 7. Scripts
+
+### 7.1 Já existem (`jf.py`)
+
+| Comando | O que faz |
+|---|---|
+| `novo`, `lista`, `usar`, `ativa` | cadastro e pessoa ativa |
+| `curriculo` | encontra o currículo e converte DOCX para texto |
+| `validar` | confere campos e valores do `perfil.yml` |
+| `resumo` | mostra o perfil em linguagem simples |
+
+### 7.2 Novos
+
+| Comando | O que faz | Bibliotecas |
+|---|---|---|
+| `curriculo` (ampliar) | converter também PDF em texto; avisar se o PDF for escaneado (aí a IA lê) | pypdf |
+| `formulario` | gera `entrada/formulario.md` a partir de `modelos/formulario.md`, já preenchido com o que o currículo tiver de óbvio (cidade, e-mail) | — |
+| `preferencias` | lê o formulário respondido e grava a parte fixa do `perfil.yml` | PyYAML |
+| `buscar [fonte]` | **pronto.** Robôs da Gupy e da 99jobs (`src/jobfinder/infra/fontes/`), com os limites da seção 7.3; grava `bruto/<fonte>.json` com URL e data de coleta e atualiza `vagas.csv` | requests |
+| `filtrar` | deduplica e aplica os filtros objetivos (seção 9) → `candidatas.json` e `descartadas.csv` | — |
+| `nota` | lê as avaliações da IA, soma a nota (seção 10) e grava `vagas.csv` e `perguntas.md` | — |
+| `preparar <vaga>` | cria a pasta da candidatura e o `vaga.md` | — |
+| `conferir <vaga>` | checagens fixas do currículo e da mensagem (seção 8.2) → `conferencia.md` | python-docx |
+| `docx <vaga>` | converte `curriculo.md` em `curriculo.docx` usando o modelo | python-docx |
+| `pendentes` | lista candidaturas sem resposta há mais de X dias | — |
+
+### 7.3 Fontes de vagas
+
+Verificação feita em 2026-12-15: nenhuma plataforma tem API pública de vagas para candidatos (as APIs da Gupy, Catho e Indeed são só para empresas clientes, com chave de acesso).
+
+**Regra decidida pelo usuário em 2026-12-15:** usar robô (script de busca) em toda plataforma que **não proíbe robôs**, ou seja: os termos de uso não proíbem robôs, scraping ou acesso automatizado **e** o robots.txt não bloqueia a página de busca. O uso é pessoal e não comercial, e a saída é um arquivo CSV que abre no Excel (seção 7.4).
+
+| Plataforma | Termos de uso | robots.txt | Alerta por e-mail | Robô? |
+|---|---|---|---|---|
+| **Gupy** | proíbem "agregar, copiar ou duplicar" (01/07/2026); não falam de robôs | libera tudo | a confirmar | **sim**, com os limites abaixo |
+| **99jobs** | proíbem "copiar ou duplicar" e uso comercial sem autorização; não falam de robôs | sem regras | a confirmar | **sim**, com os limites abaixo (a página de busca ainda precisa ser estudada) |
+| InfoJobs | **proíbem robôs e scripts de forma explícita** (23/04/2025) | libera a busca | sim | não: alertas por e-mail + link colado |
+| Indeed | **proíbem scraping, bots e atividades automatizadas** (01/04/2026; conferido no texto completo) | libera parte da busca | sim | não: alertas por e-mail + link colado |
+| Vagas.com | proíbem reproduzir conteúdo e usar programas que interfiram no site (01/07/2026) | **bloqueia a busca** | sim | não: alertas por e-mail + link colado |
+| Catho | não lidos (o site recusa acesso automático) | **bloqueia a busca** | provável | não: alertas por e-mail + link colado |
+| Portais das empresas-alvo | caso a caso | caso a caso | — | só depois de verificar termos e robots.txt |
+
+Observação: Gupy e 99jobs proíbem "copiar ou duplicar" conteúdo, sem falar de robôs. O usuário decidiu que isso não impede o robô, porque o uso é pessoal, não comercial, e a lista não é publicada.
+
+**Limites de todo robô** (valem para qualquer plataforma liberada):
+- uma vez por dia, no máximo, por pessoa (**desligado temporariamente desde 2026-12-15** para os testes, por `[tool.jobfinder] limite_diario = false` no `pyproject.toml`; religar antes de usar com pessoas reais);
+- uma busca por cargo desejado da pessoa, só a primeira página de resultados, com pausa de pelo menos 5 segundos entre as buscas;
+- só páginas públicas: nunca login, nunca endereços internos (ex.: `private-api` da Gupy);
+- guardar só o necessário para avaliar a vaga (nome, empresa, cidade, modalidade, contrato, datas, descrição, link, fonte, data da coleta);
+- a lista de vagas é de uso pessoal: nunca publicar, vender nem compartilhar a lista fora do sistema;
+- parar na hora e avisar se aparecer erro 403/429, captcha ou pedido de login; não tentar de novo no mesmo dia;
+- antes de cada rodada, o script relê o robots.txt; se a busca passar a ser bloqueada, a fonte é desligada sozinha e o usuário é avisado;
+- se os termos de uma plataforma mudarem e passarem a proibir robôs, a fonte é desligada.
+
+**Detalhe da Gupy:** a página `portal.gupy.io/job-search/term=<termo>` já traz as vagas em formato de dados (`__NEXT_DATA__` → `initialJobList`), 12 por página, com descrição, contrato, modalidade, datas e link.
+
+**Detalhe da 99jobs:** a página `www.99jobs.com/opportunities/filtered_search?search[term]=<termo>` traz cartões (`<a class="opportunity-card">`, cerca de 20 a 25 por página) com título, nível, modalidade, cidade/UF e empresa. **Não traz descrição, contrato nem data de publicação.** Quando o título vem cortado, o robô usa o título do endereço (sem acentos). A descrição terá de ser lida na página da vaga, só para as vagas que passarem nos filtros (a decidir quando `jf.py filtrar` for feito).
+
+**Implementado em 2026-12-15** (`src/jobfinder/infra/navegador.py`, `infra/fontes/gupy.py`, `infra/fontes/n99jobs.py`, `servicos/busca.py`, `infra/armazem_vagas.py`). Teste com "auxiliar administrativo": 12 vagas da Gupy e 20 da 99jobs. Travas testadas com respostas simuladas: robots.txt proibindo, erro 429, captcha e pedido de login.
+
+**Link colado:** em qualquer plataforma, inclusive nas que proíbem robô, a pessoa pode colar o link de uma vaga que achou navegando; o script lê só aquela página, uma vez.
+
+**Alertas por e-mail:** para as plataformas que proíbem robô; lidos por script (Gmail com permissão da pessoa) ou exportados manualmente.
+
+Nunca contornar login, captcha ou bloqueio. Uma plataforma nova só recebe robô depois de verificar os termos e o robots.txt e registrar nesta tabela.
+
+### 7.4 Saída: arquivos CSV (abrem no Excel)
+
+**Decisão de 2026-12-15: CSV no lugar da planilha `.xlsx`.** Motivos: é texto simples, então a IA e os scripts leem direto, sem conversão (o `.xlsx` é um arquivo compactado que a IA não lê sem ferramenta); não precisa da biblioteca `openpyxl`; arquivo menor; abre no Excel com dois cliques. Perdas: o link não fica clicável no Excel (é preciso copiar), não há abas nem formatação, e o Excel mostra um apóstrofo antes de textos que começam com `=`, `+`, `-` ou `@` (proteção contra fórmulas vindas dos sites).
+
+Formato: separador `;` e UTF-8 com BOM, para o Excel em português abrir com as colunas e os acentos certos. Arquivos, gravados só por script (`jf.py buscar`, `jf.py filtrar` e `jf.py nota`):
+- **`vagas.csv`:** todas as vagas, acumuladas entre as rodadas: nota, status (novo, verificar, perguntar, candidatado...), cargo, empresa, cidade, UF, modalidade, contrato, datas, fonte, link, termo buscado, vista pela 1ª vez, última coleta, observações. Vaga com requisito incerto fica com status "perguntar".
+- **`descartadas.csv`:** vaga, empresa, motivo, fonte, link e data.
+- **`perguntas.md`:** requisitos incertos agrupados, para o agente principal fazer as perguntas.
+
+O arquivo é reescrito a cada rodada; as colunas Nota, Status e Observações, preenchidas à mão, são preservadas pelo link da vaga. Se o arquivo estiver aberto no Excel, o script avisa e não grava.
+
+## 8. Agentes de IA (arquivos em .claude/agents/)
+
+| Agente | Função | Ferramentas | Modelo sugerido |
+|---|---|---|---|
+| perfilador | Lê o currículo e as respostas, aponta lacunas, grava `curriculo-base.md` e as listas de habilidades do `perfil.yml` (as preferências fixas vêm do script) | Read, Write, Glob | o mais capaz |
+| leitor-vagas | Lê só as vagas que passaram nos filtros objetivos. Para cada uma, grava `avaliacao/<vaga>.json` com: requisitos (tem / não tem / incerto), compatibilidade do cargo (0 a 30), clareza (0 a 10), empresa identificada (sim/não), modalidade ambígua (sim/não), sinais de golpe sutis | Read, Write | econômico ou intermediário |
+| redator | Gera `curriculo.md` e `mensagem.md` para UMA vaga | Read, Write | o mais capaz |
+| revisor (opcional) | Só o que o script não pega: exagero de experiência, tom, coerência | Read | intermediário |
+
+Saíram: **buscador** (virou `jf.py buscar`) e **triador** (virou `jf.py filtrar` + leitor-vagas + `jf.py nota`).
+
+Princípios:
+- Todo agente recebe a pasta da pessoa (`pessoas/<id>/`) e trabalha só dentro dela.
+- Cada agente tem uma função só e ferramentas mínimas. O revisor não tem Write: só aponta.
+- Comunicação por arquivos. Cada agente grava em arquivo próprio (`avaliacao/<vaga>.json`, pasta da vaga); arquivos compartilhados (`vagas.csv`, `acompanhamento.md`) só são escritos por script ou pelo agente principal.
+
+### 8.1 Paralelismo e custo
+- Sem buscadores de IA, a busca não gasta tokens.
+- leitor-vagas: em lotes (ex.: 10 vagas por chamada), só com as candidatas. Uma vaga já avaliada não é avaliada de novo (o script pula se `avaliacao/<vaga>.json` existe).
+- `/apply`: até 5 redatores ao mesmo tempo, um por vaga.
+
+### 8.2 Conferência do currículo gerado
+
+**Trava contra invenção (por script).** Toda data, empresa, cargo, curso, ferramenta ou certificado do texto gerado precisa ter uma origem. São aceitas, em pé de igualdade:
+- o `curriculo-base.md`;
+- **qualquer resposta dada pela própria pessoa**, em qualquer rodada de perguntas: no setup ou nas perguntas sobre as vagas (seção 10.1). A pessoa pode ter esquecido de colocar algo no currículo, e o que ela informar depois vale tanto quanto o currículo.
+
+Para isso funcionar:
+- toda resposta da pessoa é gravada em `entrada/respostas.md` assim que é dada, com a data e a rodada (ex.: "2026-12-20, perguntas das vagas: sabe Excel avançado, usou na empresa X em 2023");
+- o `jf.py conferir` consulta o currículo base **e** o `respostas.md`. Não depende de o perfilador já ter levado a resposta para o currículo base;
+- se o perfilador ainda não atualizou o currículo base, o script só avisa ("informação vinda das respostas de 2026-12-20, ainda fora do currículo base"), sem reprovar.
+
+Se uma informação não estiver em nenhum dos dois, ela **não é descartada nem dada como mentira**: o script marca como "confirmar" e o agente principal pergunta à pessoa ("o currículo para a vaga X diz que você usou SAP; isso está certo? onde e quando?"). Se a pessoa confirmar, a resposta vai para `respostas.md` e o item é aceito. Se não confirmar, o item sai do texto.
+
+**Outras checagens do script (`jf.py conferir`)**, que reprovam o texto:
+- passa de 1 página no DOCX;
+- a mensagem não cita a empresa e o cargo;
+- falta a palavra-chave principal da vaga que a pessoa tem;
+- erro de português encontrado pelo LanguageTool local.
+
+Pelo revisor de IA (opcional), reprova se: exagera a experiência ou muda o sentido de algo do currículo base ou das respostas.
+
+Máximo de 2 rodadas de correção; depois disso, entrega com o parecer anotado.
+
+## 9. Filtros eliminatórios
+
+Os filtros dependem do perfil de cada pessoa. Coluna "quem" diz quem aplica.
+
+| Descartar se a vaga... | Quem |
+|---|---|
+| estiver encerrada ou com mais de 30 dias | script |
+| tiver alguma palavra de `palavras_eliminatorias` ou um cargo de `cargos_descartados` | script |
+| tiver salário informado (número) abaixo de `salario_minimo` | script |
+| tiver contrato ou modalidade fora do aceito, quando a fonte informa em campo próprio | script |
+| for híbrida/presencial fora de `cidades_aceitas`, quando a cidade vem em campo próprio | script |
+| cobrar taxa, curso, kit ou investimento; pedir dado bancário; prometer "ganhos fáceis"; só WhatsApp pessoal (lista de palavras) | script |
+| tiver contrato, modalidade, nível, escolaridade ou idioma acima do perfil, quando isso só aparece no texto livre | IA (leitor-vagas), e o script aplica a regra |
+| tiver sinais de golpe sutis (empresa sem identificação, texto incoerente) | IA marca, script descarta ou manda para "verificar" |
+
+A ordem da escolaridade segue `modelos/perfil-modelo.yml` (vaga que aceita "cursando" serve para `superior_cursando`). Vaga só comissionada ou "cooperada" conta como autônomo.
+
+Os filtros de golpe, taxa e data valem para todas as pessoas. Os filtros só valem quando a informação é certa. Se não se sabe se a pessoa cumpre um requisito, a vaga não é descartada: vai para "perguntar" (seção 10.1).
+
+## 10. Nota de aderência (A a D)
+
+Calculada pelo **script** (`jf.py nota`), a partir das avaliações da IA:
+
+| Item | Pontos | Quem dá o valor |
+|---|---|---|
+| Cargo compatível | 30 | IA (0 a 30) |
+| Requisitos que a pessoa cumpre | 30 | script: proporção de requisitos "tem" × 30 |
+| Salário e benefícios | 15 | script, quando informado; sem informação = 7 |
+| Empresa identificada | 15 | script, a partir do campo da IA e da fonte |
+| Clareza da vaga | 10 | IA (0 a 10) |
+
+A = 80+, B = 65–79, C = 50–64, D = abaixo de 50. Só A e B seguem para a candidatura. Vaga com "verificar" nunca recebe A.
+
+### 10.1 Requisitos incertos
+
+1. O leitor-vagas classifica cada requisito: **tem** (está no currículo base ou nas respostas), **não tem** (está em `requisitos_que_nao_tem`) ou **incerto** (não aparece em lugar nenhum). Usa nomes padronizados (ex.: "Excel avançado"), para o script conseguir agrupar.
+2. Se houver algum requisito incerto, o script dá o status "perguntar", não dá nota e grava em `vagas/perguntas.md` o requisito com as vagas que pedem ele.
+3. O agente principal faz uma única pergunta por requisito. Exemplo: "3 vagas pedem Excel avançado (tabela dinâmica, PROCV). Você sabe usar? Onde aprendeu ou usou, e quando?"
+4. As respostas vão na hora para `entrada/respostas.md`, com a data e a rodada. A partir desse momento já valem como origem para o currículo (seção 8.2). O perfilador atualiza depois: o que a pessoa tem entra no currículo base; o que não tem entra em `requisitos_que_nao_tem`.
+5. O script reavalia só as vagas com status "perguntar" (sem chamar a IA de novo, porque os requisitos já foram extraídos).
+
+## 11. Viabilidade
+
+**Viável, e mais barato que a v3.**
+
+- **Custo.** A IA só roda em três pontos: perfilador (uma vez por pessoa, mais as atualizações), leitor-vagas (só candidatas, uma vez por vaga) e redator (só vagas escolhidas). Busca, filtros, nota, DOCX e lembretes não gastam tokens.
+- **Rotina.** A busca diária (`jf.py buscar` + `filtrar`) pode ser agendada no Windows sem IA. A leitura das vagas novas pela IA roda quando a pessoa pedir, ou em lote uma vez por dia.
+- **Qualidade da busca.** Depende do que cada fonte permite. Plano B (alertas por e-mail) entra já na fase 2.
+- **Alucinação no currículo.** A trava do script (seção 8.2) confere cada dado contra o currículo base e as respostas da pessoa; o que não tiver origem vira pergunta, não é aceito em silêncio. A pessoa revisa tudo antes de enviar.
+- **Subagentes chamando subagentes.** Não é necessário: a orquestração fica nos comandos e scripts.
+
+## 12. Login por pessoa (proposta, a decidir)
+
+**Pergunta:** é possível cada pessoa entrar com um login simples e ver só as próprias informações?
+
+**Sim, mas não dentro do Claude Code.** Hoje o sistema roda no Claude Code, numa pasta do computador. Quem abre o Claude Code ali vê todas as pastas em `pessoas/`, e "pessoa ativa" é só uma organização, não uma proteção. Para cada pessoa ver só o que é dela, é preciso uma **interface própria** (um pequeno site) entre a pessoa e os arquivos.
+
+### Como ficaria
+
+- Um site simples em Python (Flask ou FastAPI), usando os mesmos scripts da seção 7.
+- Cada pessoa tem usuário e senha. A senha é guardada só como hash (embaralhada de forma que não dá para recuperar), nunca em texto.
+- Depois do login, o site só abre a pasta `pessoas/<id>/` daquela pessoa. O id vem da sessão de login, nunca de algo que a pessoa digita no endereço.
+- Telas: enviar currículo, responder o formulário, ver as vagas e as perguntas, baixar os currículos e mensagens prontos, marcar o status das candidaturas.
+- Um usuário **administrador** (você) cadastra as pessoas e vê todas.
+
+### Onde a IA entra nesse modelo
+
+Duas opções:
+1. **Administrador roda a IA no Claude Code** (mais simples e sem custo extra de API): a pessoa usa o site para enviar dados e ver resultados; você roda `/setup`, `/triar` e `/apply` quando houver pendências.
+2. **O site chama a API do Claude** direto (automático): precisa de uma chave de API paga por uso, e os três agentes viram chamadas de API dentro dos scripts.
+
+### Onde o site roda
+
+| Opção | Vantagem | Cuidado |
+|---|---|---|
+| Só no seu computador / rede de casa | simples, dados não saem de casa | as pessoas precisam estar na mesma rede, ou no seu computador |
+| Servidor na internet | cada pessoa acessa de onde estiver | exige HTTPS, cuidado com segurança e com a LGPD (lei de proteção de dados pessoais): avisar o que é guardado, permitir apagar os dados |
+
+Importante: o login só protege quem entra **pelo site**. Se as pessoas também tiverem acesso à pasta no seu computador, conseguem abrir os arquivos dos outros. O isolamento real exige que só o site (e o administrador) acesse `pessoas/`.
+
+### Sugestão
+
+Terminar e testar o fluxo por scripts (fases 1 a 4) primeiro. O site com login entra como fase 6, reaproveitando os mesmos scripts, começando pela opção "administrador roda a IA" e na rede de casa.
+
+## 13. Fases de implementação
+
+1. **Base.** Estrutura de pastas, `CLAUDE.md`, `jf.py`, `/pessoa`, perfilador e `/setup`. Novos: `curriculo` com PDF, `formulario`, `preferencias`. Teste: 2 pessoas com perfis bem diferentes (ex.: ensino médio procurando CLT remoto e universitário procurando estágio híbrido); cada `perfil.yml` passa no `jf.py validar` sem misturar dados.
+2. **Busca por script.** `jf.py buscar` com a Gupy pela página de busca (limites da seção 7.3), link colado e alertas por e-mail. `jf.py filtrar`. Conferir manualmente 20 vagas.
+3. **Leitura e nota.** leitor-vagas + `jf.py nota`. Ajustar até que 80% das vagas A e B passem na conferência manual, sem nenhum golpe.
+4. **Candidatura.** `preparar`, redator, `conferir`, `docx`, revisor opcional, para 2 vagas.
+5. **Rotina.** Mais fontes, `pendentes`, `/interview`, `/followup`. Agendar a busca diária no Windows.
+6. **Login (se aprovado).** Site com login por pessoa (seção 12).
+
+## 14. Como saber se funciona
+
+- Zero informação inventada nos currículos gerados (conferência manual dos 10 primeiros; a trava do script não pode deixar passar nenhuma sem origem no currículo base ou nas respostas da pessoa).
+- Tempo do currículo ajustado até a mensagem pronta: menos de 10 minutos para 5 vagas.
+- Custo por rodada medido: tokens só nos três pontos de IA.
+- Resultado real: candidaturas enviadas por semana e respostas recebidas. Com menos de 1 resposta a cada 15 candidaturas, rever o currículo base e os cargos antes de aumentar o volume.
+
+## 15. Riscos
+
+- Bloqueio de sites ou mudança na página: cada fonte é um módulo separado, e os alertas por e-mail são o plano B.
+- Gupy e 99jobs: os termos proíbem "copiar ou duplicar" conteúdo, sem falar de robôs. Risco aceito pelo usuário (uso pessoal, não comercial, lista não publicada), reduzido pelos limites da seção 7.3. A Gupy pode bloquear o acesso ou suspender a conta da pessoa, se ela usar conta; por isso o script nunca usa login.
+- Vagas "remotas" que são híbridas: o script só confia no campo da fonte; no texto livre, a IA marca "verificar".
+- Golpes de falsa vaga: lista de palavras no script + marcação da IA; conferir CNPJ e site oficial.
+- Regras do script muito rígidas descartando vagas boas: `descartadas.csv` sempre guarda o motivo, para revisar.
+- Login mal feito expor dados de outra pessoa: seguir a seção 12 (id só da sessão, senha com hash, pasta `pessoas/` sem acesso direto).

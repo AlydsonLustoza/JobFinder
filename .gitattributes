@@ -1,0 +1,5 @@
+# Quebra de linha padrão (LF) no repositório, em qualquer sistema.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.docx binary
+*.pdf binary

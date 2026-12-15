@@ -1,0 +1,102 @@
+"""Peças falsas e exemplos usados pelos testes. Nenhum teste acessa a internet."""
+
+import json
+from dataclasses import dataclass, field
+
+import pytest
+
+from jobfinder.dominio.vaga import Vaga
+
+
+@dataclass
+class RespostaFalsa:
+    status_code: int = 200
+    text: str = ""
+    url: str = "https://exemplo.com/busca"
+
+    @property
+    def ok(self) -> bool:
+        return self.status_code < 400
+
+
+@dataclass
+class SessaoFalsa:
+    """Responde pelo endereço; robots.txt sem regras se não for informado."""
+
+    respostas: dict[str, RespostaFalsa] = field(default_factory=dict)
+    pedidos: list[str] = field(default_factory=list)
+
+    def get(self, url: str, *, timeout: float, allow_redirects: bool) -> RespostaFalsa:
+        self.pedidos.append(url)
+        if url in self.respostas:
+            return self.respostas[url]
+        if url.endswith("/robots.txt"):
+            return RespostaFalsa(404, "", url)
+        return RespostaFalsa(200, "ok", url)
+
+
+@dataclass
+class NavegadorFalso:
+    paginas: dict[str, str] = field(default_factory=dict)
+    erro: Exception | None = None
+
+    def pegar(self, url: str) -> str:
+        if self.erro:
+            raise self.erro
+        return self.paginas.get(url, "")
+
+
+def pagina_gupy(itens: list[dict[str, object]]) -> str:
+    dados = {"props": {"pageProps": {"initialJobList": {"data": itens, "pagination": {"total": len(itens)}}}}}
+    return f'<html><script id="__NEXT_DATA__" type="application/json">{json.dumps(dados)}</script></html>'
+
+
+ITEM_GUPY: dict[str, object] = {
+    "id": 101,
+    "name": "Auxiliar Administrativo",
+    "careerPageName": "Empresa Exemplo",
+    "city": "Recife",
+    "state": "Pernambuco",
+    "workplaceType": "remote",
+    "type": "vacancy_type_effective",
+    "publishedDate": "2026-12-15T10:00:00.000Z",
+    "applicationDeadline": "2027-01-15T00:00:00.000Z",
+    "disabilities": True,
+    "description": "<p>Atender clientes &amp; organizar documentos.</p>",
+    "jobUrl": "https://exemplo.gupy.io/job/101",
+}
+
+PAGINA_99JOBS = """
+<div class="opportunities-list-highlight">
+  <a class="opportunity-card" href="https://99jobs.com/empresa-x/jobs/555-assistente-de-atendimento-ao-cliente?utm_source=tagportal&amp;utm_id=001">
+    <div class="opportunity-card-content">
+      <h1>Assistente de Atendimento ao...</h1>
+      <div class="opportunity-labels">
+        <span class="opportunity-label opportunity-label-level"> Assistente </span>
+        <span class="opportunity-label opportunity-label-acting-mode">Híbrido</span>
+      </div>
+      <div class="opportunity-address"><img alt="" /><p> Campinas, SP </p></div>
+      <div class="opportunity-card-footer">
+        <div class="opportunity-company-infos">
+          <h2> EMPRESA X LTDA </h2>
+        </div>
+      </div>
+    </div>
+  </a>
+</div>
+"""
+
+
+@pytest.fixture
+def vaga() -> Vaga:
+    return Vaga(
+        id="gupy:1",
+        fonte="gupy",
+        titulo="Atendente",
+        empresa="Empresa",
+        link="https://exemplo/1",
+        pagina_busca="https://portal.gupy.io/job-search/term=atendente",
+        estado="São Paulo",
+        coletada_em="2026-12-15T10:00:00",
+        termos=["atendente"],
+    )

@@ -1,0 +1,152 @@
+"""A linha de comando de ponta a ponta, numa pasta temporária e sem internet."""
+
+from functools import partial
+from pathlib import Path
+
+import pytest
+
+from jobfinder import cli
+from jobfinder.infra.arquivos import gravar_yaml
+from jobfinder.infra.navegador import NavegadorEducado
+from tests.conftest import ITEM_GUPY, PAGINA_99JOBS, RespostaFalsa, SessaoFalsa, pagina_gupy
+
+
+def rodar(raiz: Path, *args: str) -> int:
+    return cli.main(list(args), raiz=raiz)
+
+
+def test_fluxo_de_pessoas(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert rodar(tmp_path, "lista") == 0
+    assert "Nenhuma pessoa cadastrada" in capsys.readouterr().out
+    assert rodar(tmp_path, "ativa") == 1
+    assert "ERRO: Nenhuma pessoa ativa" in capsys.readouterr().out
+
+    assert rodar(tmp_path, "novo", "Ana", "Lima") == 0
+    assert "Pessoa cadastrada e ativa: Ana Lima (id: ana-lima)" in capsys.readouterr().out
+    assert rodar(tmp_path, "novo", "Ana Lima") == 0
+    assert "id 'ana-lima-2'" in capsys.readouterr().out
+    assert rodar(tmp_path, "usar", "ana-lima") == 0
+    assert rodar(tmp_path, "lista") == 0
+    saida = capsys.readouterr().out
+    assert "→ ana-lima " in saida
+    assert "→ = pessoa ativa" in saida
+    assert rodar(tmp_path, "ativa") == 0
+    assert "etapa: falta colocar o currículo em entrada/" in capsys.readouterr().out
+    assert rodar(tmp_path, "usar", "zzz") == 1
+    assert rodar(tmp_path, "curriculo") == 1
+
+
+def test_validar_resumo_e_curriculo(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    pasta = tmp_path / "pessoas" / "ana-lima"
+    assert rodar(tmp_path, "validar") == 1  # ainda sem perfil
+    gravar_yaml(pasta / "perfil.yml", {"nome": "Ana Lima"})
+    capsys.readouterr()
+    assert rodar(tmp_path, "validar") == 1
+    assert "ERRO:" in capsys.readouterr().out
+    gravar_yaml(
+        pasta / "perfil.yml",
+        {
+            "nome": "Ana Lima",
+            "escolaridade": {"nivel": "medio"},
+            "cargos_desejados": ["Atendente"],
+            "preferencias": {"regimes_aceitos": ["CLT"], "modalidades_aceitas": ["presencial"]},
+            "salario_minimo": 1800,
+        },
+    )
+    assert rodar(tmp_path, "validar") == 0
+    assert "AVISO:" in capsys.readouterr().out
+    assert rodar(tmp_path, "resumo") == 0
+    assert "Salário mínimo: R$ 1.800,00" in capsys.readouterr().out
+    (pasta / "entrada" / "cv.txt").write_text("cv", encoding="utf-8")
+    assert rodar(tmp_path, "curriculo") == 0
+    assert "pessoas/ana-lima/entrada/cv.txt" in capsys.readouterr().out
+
+
+@pytest.fixture
+def internet_falsa(monkeypatch: pytest.MonkeyPatch) -> SessaoFalsa:
+    sessao = SessaoFalsa(
+        {
+            "https://portal.gupy.io/job-search/term=atendente": RespostaFalsa(200, pagina_gupy([ITEM_GUPY])),
+            "https://www.99jobs.com/opportunities/filtered_search?search%5Bterm%5D=atendente": RespostaFalsa(
+                200, PAGINA_99JOBS
+            ),
+        }
+    )
+    sessao.close = lambda: None  # type: ignore[attr-defined]
+    monkeypatch.setattr(cli, "criar_sessao", lambda: sessao)
+    monkeypatch.setattr(cli, "NavegadorEducado", partial(NavegadorEducado, pausa=0))
+    return sessao
+
+
+def test_buscar_de_teste(
+    tmp_path: Path, internet_falsa: SessaoFalsa, capsys: pytest.CaptureFixture[str]
+) -> None:
+    saida = tmp_path / "teste"
+    assert rodar(tmp_path, "buscar", "--teste", "atendente", "--saida", str(saida)) == 0
+    texto = capsys.readouterr().out
+    assert "gupy: 1 vagas (1 de 1 termos)" in texto
+    assert "99jobs: 1 vagas (1 de 1 termos)" in texto
+    assert "2 vagas no total, 2 novas" in texto
+    assert (saida / "vagas" / "vagas.csv").exists()
+    assert rodar(tmp_path, "buscar", "--teste", "atendente", "--saida", str(saida)) == 0
+    assert "já rodou hoje" in capsys.readouterr().out
+
+
+def test_buscar_da_pessoa(
+    tmp_path: Path, internet_falsa: SessaoFalsa, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    pasta = tmp_path / "pessoas" / "ana-lima"
+    assert rodar(tmp_path, "buscar") == 1  # sem perfil
+    gravar_yaml(pasta / "perfil.yml", {"nome": "Ana Lima", "cargos_desejados": []})
+    assert rodar(tmp_path, "buscar") == 1  # sem cargos
+    gravar_yaml(pasta / "perfil.yml", {"nome": "Ana Lima", "cargos_desejados": ["atendente"]})
+    capsys.readouterr()
+    assert rodar(tmp_path, "buscar", "gupy") == 0
+    assert "Cargos buscados: atendente" in capsys.readouterr().out
+    assert (pasta / "vagas" / "vagas.csv").exists()
+    assert not (pasta / "vagas" / "bruto" / "99jobs.json").exists()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["buscar", "linkedin"],
+        ["buscar", "--teste", "x"],
+    ],
+)
+def test_buscar_entradas_invalidas(tmp_path: Path, args: list[str]) -> None:
+    assert rodar(tmp_path, *args) == 1
+
+
+def test_buscar_teste_nao_pode_gravar_em_pessoas(tmp_path: Path) -> None:
+    assert rodar(tmp_path, "buscar", "--teste", "x", "--saida", str(tmp_path / "pessoas" / "a")) == 1
+
+
+def test_erro_inesperado_nao_mostra_stack_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def quebra(*_: object) -> None:
+        raise RuntimeError("detalhe interno")
+
+    monkeypatch.setattr("jobfinder.servicos.pessoas.listar", quebra)
+    assert rodar(tmp_path, "lista") == 2
+    saida = capsys.readouterr().out
+    assert "Erro inesperado" in saida
+    assert "detalhe interno" not in saida
+    assert "Traceback" not in saida
+    assert rodar(tmp_path, "--debug", "lista") == 2
+    assert "detalhe interno" in capsys.readouterr().out
+
+
+def test_buscar_sem_limite_diario(
+    tmp_path: Path, internet_falsa: SessaoFalsa, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pyproject.toml").write_text("[tool.jobfinder]\nlimite_diario = false\n", encoding="utf-8")
+    saida = tmp_path / "teste"
+    for _ in range(2):
+        assert rodar(tmp_path, "buscar", "--teste", "atendente", "--saida", str(saida)) == 0
+        texto = capsys.readouterr().out
+        assert "limite de uma busca por dia DESLIGADO" in texto
+        assert "gupy: 1 vagas" in texto

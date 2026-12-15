@@ -1,0 +1,32 @@
+# Roda antes de cada commit (ativado com `python -m uv run pre-commit install`).
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-format
+        name: ruff format
+        entry: python -m uv run ruff format
+        language: system
+        types: [python]
+      - id: ruff
+        name: ruff check
+        entry: python -m uv run ruff check --fix
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy
+        entry: python -m uv run mypy
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: bandit
+        name: bandit
+        entry: python -m uv run bandit -q -c pyproject.toml -r src
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: pytest
+        name: pytest
+        entry: python -m uv run pytest -q --no-cov
+        language: system
+        types: [python]
+        pass_filenames: false

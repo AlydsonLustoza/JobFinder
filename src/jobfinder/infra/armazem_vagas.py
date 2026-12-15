@@ -1,0 +1,106 @@
+"""Vagas guardadas em arquivos na pasta vagas/ (da pessoa ou de um teste).
+
+- bruto/<fonte>.json: o que cada robô trouxe na última rodada;
+- bruto/controle.json: última rodada, bloqueios e fontes desligadas;
+- vagas.csv: lista acumulada, abre no Excel (separador ";", UTF-8 com BOM);
+- descartadas.csv: vagas descartadas e o motivo (preenchido por `jf.py filtrar`).
+"""
+
+import csv
+import io
+import logging
+from collections.abc import Sequence
+from datetime import datetime
+from pathlib import Path
+
+from jobfinder.dominio.controle import EstadoFonte
+from jobfinder.dominio.erros import ArquivoEmUso
+from jobfinder.dominio.lista_vagas import (
+    COLUNAS,
+    COLUNAS_DESCARTADAS,
+    LinhaVaga,
+    linha_de_csv,
+    linha_para_csv,
+)
+from jobfinder.dominio.vaga import Vaga
+from jobfinder.infra.arquivos import gravar_json, gravar_texto_atomico, ler_json
+
+SEPARADOR = ";"
+CODIFICACAO = "utf-8-sig"
+log = logging.getLogger(__name__)
+
+
+def _csv(cabecalho: Sequence[str], linhas: Sequence[dict[str, str]]) -> str:
+    saida = io.StringIO()
+    escritor = csv.DictWriter(saida, fieldnames=list(cabecalho), delimiter=SEPARADOR)
+    escritor.writeheader()
+    escritor.writerows(linhas)
+    return saida.getvalue()
+
+
+class ArmazemVagasArquivos:
+    def __init__(self, pasta_vagas: Path, nomes_fontes: Sequence[str]) -> None:
+        self.pasta = pasta_vagas
+        self.bruto = pasta_vagas / "bruto"
+        self.nomes_fontes = tuple(nomes_fontes)
+
+    @property
+    def arquivo_da_lista(self) -> Path:
+        return self.pasta / "vagas.csv"
+
+    def ler_controle(self) -> dict[str, EstadoFonte]:
+        dados = ler_json(self.bruto / "controle.json")
+        if not isinstance(dados, dict):
+            return {}
+        return {str(k): EstadoFonte.de_dict(v) for k, v in dados.items() if isinstance(v, dict)}
+
+    def gravar_controle(self, controle: dict[str, EstadoFonte]) -> None:
+        gravar_json(self.bruto / "controle.json", {k: v.para_dict() for k, v in controle.items()})
+
+    def gravar_bruto(
+        self, fonte: str, termos: Sequence[str], vagas: Sequence[Vaga], quando: datetime
+    ) -> None:
+        gravar_json(
+            self.bruto / f"{fonte}.json",
+            {
+                "fonte": fonte,
+                "coletada_em": quando.isoformat(timespec="seconds"),
+                "termos": list(termos),
+                "vagas": [v.para_dict() for v in vagas],
+            },
+        )
+
+    def todas_as_vagas(self) -> list[Vaga]:
+        vagas: list[Vaga] = []
+        for nome in self.nomes_fontes:
+            dados = ler_json(self.bruto / f"{nome}.json")
+            if not isinstance(dados, dict):
+                continue
+            for item in dados.get("vagas") or []:
+                try:
+                    vagas.append(Vaga.de_dict(item))
+                except (ValueError, TypeError, AttributeError) as e:
+                    log.warning("Vaga ignorada em %s.json: %s", nome, e)
+        return vagas
+
+    def ler_lista(self) -> list[LinhaVaga]:
+        if not self.arquivo_da_lista.exists():
+            return []
+        with self.arquivo_da_lista.open(encoding=CODIFICACAO, newline="") as f:
+            return [linha_de_csv(r) for r in csv.DictReader(f, delimiter=SEPARADOR)]
+
+    def gravar_lista(self, linhas: Sequence[LinhaVaga]) -> None:
+        try:
+            gravar_texto_atomico(
+                self.arquivo_da_lista,
+                _csv(list(COLUNAS), [linha_para_csv(linha) for linha in linhas]),
+                encoding=CODIFICACAO,
+            )
+            descartadas = self.pasta / "descartadas.csv"
+            if not descartadas.exists():
+                gravar_texto_atomico(descartadas, _csv(COLUNAS_DESCARTADAS, []), encoding=CODIFICACAO)
+        except PermissionError as e:
+            raise ArquivoEmUso(
+                f"Não consegui gravar {self.arquivo_da_lista}: o arquivo está aberto no Excel. "
+                "Feche e rode de novo."
+            ) from e

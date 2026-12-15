@@ -1,0 +1,46 @@
+# Modelo do perfil.yml de cada pessoa (pessoas/<id>/perfil.yml).
+# Os valores aceitos são conferidos por: python jf.py validar
+# Campo sem informação: "" para texto, [] para lista, null para número ou sim/não.
+
+nome: ""
+contato:
+  email: ""
+  telefone: ""
+  linkedin: ""
+localizacao:
+  cidade: ""
+  estado: ""                 # sigla, ex.: SP
+  fuso: ""                   # ex.: America/Sao_Paulo
+
+escolaridade:
+  nivel: ""                  # fundamental_incompleto | fundamental | medio_incompleto | medio |
+                             # tecnico | superior_cursando | superior | pos   (do menor para o maior)
+  curso: ""                  # ex.: Técnico em Administração, Pedagogia
+  instituicao: ""
+  conclusao: ""              # ano, ou previsão se estiver cursando
+
+idiomas: []                  # além do português. Ex.: - {idioma: Inglês, nivel: basico}
+                             # níveis: basico | intermediario | avancado | fluente
+
+preferencias:
+  regimes_aceitos: []        # CLT | PJ | estagio | temporario | aprendiz | autonomo
+  modalidades_aceitas: []    # remoto | hibrido | presencial
+  cidades_aceitas: []        # obrigatório se aceitar hibrido ou presencial
+  niveis: []                 # aprendiz | estagio | sem_experiencia | junior | pleno | senior
+
+disponibilidade:
+  horarios: ""
+  aceita_turno: null         # true, false ou null (não informado)
+  aceita_fim_de_semana: null
+
+cargos_desejados: []
+cargos_descartados: []
+salario_minimo: null         # número em reais por mês, ex.: 2000
+beneficios_essenciais: []
+equipamento:                 # só importa se aceitar remoto
+  computador: ""
+  internet: ""
+palavras_eliminatorias: []
+palavras_chave: []           # habilidades reais da pessoa, usadas na busca e na nota
+requisitos_que_nao_tem: []   # o que a pessoa disse que não sabe; não perguntar de novo
+pendencias: []               # o que ainda falta perguntar

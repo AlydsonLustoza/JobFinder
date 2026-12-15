@@ -1,0 +1,104 @@
+"""Caso de uso: rodada de busca de vagas (seção 7.3 do plano) e atualização de vagas.csv."""
+
+import logging
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+
+from jobfinder.contratos import ArmazemDeVagas, FonteDeVagas, Navegador
+from jobfinder.dominio.controle import EstadoFonte, motivo_para_pular
+from jobfinder.dominio.erros import BloqueioDoSite, ErroDaFonte, ProibidoPeloRobots
+from jobfinder.dominio.lista_vagas import mesclar
+from jobfinder.dominio.vaga import Vaga
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class ResultadoFonte:
+    fonte: str
+    vagas: int = 0
+    termos_ok: int = 0
+    termos_total: int = 0
+    pulada: str | None = None
+    problema: str | None = None
+
+    def descrever(self) -> str:
+        if self.pulada:
+            return self.pulada
+        texto = f"{self.vagas} vagas ({self.termos_ok} de {self.termos_total} termos)"
+        return texto + (f"; parou: {self.problema}" if self.problema else "")
+
+
+def _buscar_na_fonte(
+    fonte: FonteDeVagas,
+    navegador: Navegador,
+    termos: Sequence[str],
+    *,
+    estado: EstadoFonte,
+    hoje: date,
+    agora: Callable[[], datetime],
+) -> tuple[dict[str, Vaga], list[str], str | None]:
+    coletadas: dict[str, Vaga] = {}
+    termos_ok: list[str] = []
+    for termo in termos:
+        log.info("  %s: buscando '%s'...", fonte.nome, termo)
+        try:
+            vagas = fonte.buscar(navegador, termo)
+        except BloqueioDoSite as e:
+            estado.bloqueada_em, estado.motivo = hoje.isoformat(), str(e)
+            return coletadas, termos_ok, f"bloqueada: {e}"
+        except ProibidoPeloRobots as e:
+            estado.desligada, estado.motivo = hoje.isoformat(), str(e)
+            return coletadas, termos_ok, f"desligada: {e}"
+        except ErroDaFonte as e:
+            return coletadas, termos_ok, f"erro: {e}"
+        quando = agora().isoformat(timespec="seconds")
+        for v in vagas:
+            if v.id in coletadas:
+                coletadas[v.id].termos.append(termo)
+            else:
+                v.termos, v.coletada_em = [termo], quando
+                coletadas[v.id] = v
+        termos_ok.append(termo)
+    return coletadas, termos_ok, None
+
+
+def rodar_busca(
+    fontes: Mapping[str, FonteDeVagas],
+    criar_navegador: Callable[[], Navegador],
+    armazem: ArmazemDeVagas,
+    termos: Sequence[str],
+    *,
+    hoje: date,
+    agora: Callable[[], datetime] = datetime.now,
+    limite_diario: bool = True,
+) -> list[ResultadoFonte]:
+    """Roda cada fonte, respeitando bloqueios, o robots.txt e (se ``limite_diario``) uma rodada por dia."""
+    termos = [t.strip() for t in termos if t.strip()]
+    controle = armazem.ler_controle()
+    resultados: list[ResultadoFonte] = []
+    for nome, fonte in fontes.items():
+        estado = controle.setdefault(nome, EstadoFonte())
+        motivo = motivo_para_pular(estado, hoje, limite_diario=limite_diario)
+        if motivo:
+            resultados.append(ResultadoFonte(nome, pulada=motivo))
+            continue
+        coletadas, termos_ok, problema = _buscar_na_fonte(
+            fonte, criar_navegador(), termos, estado=estado, hoje=hoje, agora=agora
+        )
+        if termos_ok:
+            estado.ultima_rodada = hoje.isoformat()
+            armazem.gravar_bruto(nome, termos_ok, list(coletadas.values()), agora())
+        resultados.append(
+            ResultadoFonte(nome, len(coletadas), len(termos_ok), len(termos), problema=problema)
+        )
+    armazem.gravar_controle(controle)
+    return resultados
+
+
+def atualizar_lista(armazem: ArmazemDeVagas, hoje: date) -> tuple[int, int]:
+    """Junta as vagas brutas de todas as fontes em vagas.csv. Devolve (total, novas)."""
+    linhas, novas = mesclar(armazem.ler_lista(), armazem.todas_as_vagas(), hoje)
+    armazem.gravar_lista(linhas)
+    return len(linhas), novas
