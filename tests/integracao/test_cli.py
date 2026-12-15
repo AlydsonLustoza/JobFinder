@@ -1,5 +1,6 @@
 """A linha de comando de ponta a ponta, numa pasta temporária e sem internet."""
 
+import json
 import shutil
 from functools import partial
 from pathlib import Path
@@ -195,3 +196,87 @@ def test_formulario_e_preferencias(tmp_path: Path, capsys: pytest.CaptureFixture
     assert rodar(tmp_path, "preferencias") == 0
     assert "habilidades do perfilador incluídas" in capsys.readouterr().out
     assert rodar(tmp_path, "validar") == 0
+
+
+PERFIL_ANA = {
+    "nome": "Ana Lima",
+    "cargos_desejados": ["atendente"],
+    "preferencias": {
+        "regimes_aceitos": ["CLT"],
+        "modalidades_aceitas": ["remoto", "hibrido", "presencial"],
+        "cidades_aceitas": ["Recife", "Campinas"],
+    },
+    "palavras_eliminatorias": ["comissão"],
+}
+PAGINA_DA_VAGA_99 = (
+    '<script type="application/ld+json">{"@type": "JobPosting", "title": "Assistente", '
+    '"description": "Atendimento por telefone. Salário fixo + comissão.", "datePosted": "2026-12-10"}'
+    "</script>"
+)
+
+
+def test_buscar_completa_99jobs_e_filtra(
+    tmp_path: Path, internet_falsa: SessaoFalsa, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    pasta = tmp_path / "pessoas" / "ana-lima"
+    gravar_yaml(pasta / "perfil.yml", PERFIL_ANA)
+    link_99 = "https://99jobs.com/empresa-x/jobs/555-assistente-de-atendimento-ao-cliente"
+    internet_falsa.respostas[link_99] = RespostaFalsa(200, PAGINA_DA_VAGA_99, link_99)
+    capsys.readouterr()
+    assert rodar(tmp_path, "buscar") == 0
+    saida = capsys.readouterr().out
+    assert "99jobs: abri 1 páginas de vaga (1 com a descrição, 0 sem os dados)" in saida
+    assert "1 vagas boas para avaliar" in saida
+    assert "1 vagas descartadas e 0 repetidas" in saida
+    assert "- palavra eliminatória: 1" in saida
+    assert link_99 in internet_falsa.pedidos
+    candidatas = json.loads((pasta / "vagas" / "candidatas.json").read_text(encoding="utf-8"))
+    assert [v["id"] for v in candidatas["vagas"]] == ["gupy:101"]
+    descartadas = (pasta / "vagas" / "descartadas.csv").read_text(encoding="utf-8-sig")
+    assert "tem a palavra eliminatória 'comissao'" in descartadas
+
+    # rodar de novo não abre a página da vaga outra vez, e o filtrar sozinho dá o mesmo resultado
+    internet_falsa.pedidos.clear()
+    assert rodar(tmp_path, "buscar") == 0
+    assert link_99 not in internet_falsa.pedidos
+    capsys.readouterr()
+    assert rodar(tmp_path, "filtrar") == 0
+    assert "1 vagas boas para avaliar" in capsys.readouterr().out
+
+
+def test_filtrar_sem_perfil(tmp_path: Path) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    assert rodar(tmp_path, "filtrar") == 1
+
+
+def test_link_colado(tmp_path: Path, internet_falsa: SessaoFalsa, capsys: pytest.CaptureFixture[str]) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    gravar_yaml(tmp_path / "pessoas" / "ana-lima" / "perfil.yml", PERFIL_ANA)
+    boa = "https://www.vagas.exemplo.com.br/vaga/1"
+    ruim = "https://www.vagas.exemplo.com.br/vaga/2"
+    internet_falsa.respostas[boa] = RespostaFalsa(
+        200,
+        '<script type="application/ld+json">{"@type": "JobPosting", "title": "Recepcionista", '
+        '"hiringOrganization": {"name": "Clínica Boa"}, "jobLocationType": "TELECOMMUTE", '
+        '"description": "Atender pacientes.", "datePosted": "2026-12-14"}</script>',
+        boa,
+    )
+    internet_falsa.respostas[ruim] = RespostaFalsa(
+        200, "<title>Vendedor</title><p>Ganhos por comissão</p>", ruim
+    )
+    capsys.readouterr()
+    assert rodar(tmp_path, "link", boa) == 0
+    saida = capsys.readouterr().out
+    assert "Vaga lida: Recepcionista (Clínica Boa)" in saida
+    assert "passou nos filtros" in saida
+    assert rodar(tmp_path, "link", ruim) == 0
+    saida = capsys.readouterr().out
+    assert "não tinha os dados organizados" in saida
+    assert "Resultado: descartada" in saida
+    assert rodar(tmp_path, "link", "http://localhost/vaga") == 1
+    internet_falsa.respostas["https://www.vagas.exemplo.com.br/robots.txt"] = RespostaFalsa(
+        200, "User-agent: *\nDisallow: /", "https://www.vagas.exemplo.com.br/robots.txt"
+    )
+    assert rodar(tmp_path, "link", "https://www.vagas.exemplo.com.br/vaga/3") == 1
+    assert "robots.txt não permite" in capsys.readouterr().out

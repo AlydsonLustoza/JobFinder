@@ -162,7 +162,7 @@ class TestArmazem:
         )
         bruto = armazem.arquivo_da_lista.read_bytes()
         assert bruto.startswith(b"\xef\xbb\xbf")  # BOM: o Excel reconhece os acentos
-        assert b"Nota;Status;Cargo" in bruto
+        assert b"Nota;Status;Alertas;Cargo" in bruto
         assert "'=Atendente" in bruto.decode("utf-8-sig")
         [linha] = armazem.ler_lista()
         assert (linha.cargo, linha.observacoes) == ("'=Atendente", "-ok")

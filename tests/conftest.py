@@ -1,11 +1,17 @@
 """Peças falsas e exemplos usados pelos testes. Nenhum teste acessa a internet."""
 
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
 import pytest
 
-from jobfinder.dominio.vaga import Vaga
+from jobfinder.dominio.controle import EstadoFonte
+from jobfinder.dominio.lista_vagas import LinhaVaga
+from jobfinder.dominio.vaga import DetalheVaga, Vaga
 
 
 @dataclass
@@ -100,3 +106,54 @@ def vaga() -> Vaga:
         coletada_em="2026-12-15T10:00:00",
         termos=["atendente"],
     )
+
+
+@dataclass
+class ArmazemEmMemoria:
+    """Armazém de vagas em memória, para testar os serviços sem disco."""
+
+    controle: dict[str, EstadoFonte] = field(default_factory=dict)
+    brutos: dict[str, list[Vaga]] = field(default_factory=dict)
+    lista: list[LinhaVaga] = field(default_factory=list)
+    detalhes: dict[str, DetalheVaga] = field(default_factory=dict)
+    candidatas: list[Mapping[str, Any]] = field(default_factory=list)
+    descartadas: list[dict[str, str]] = field(default_factory=list)
+
+    @property
+    def arquivo_da_lista(self) -> Path:
+        return Path("vagas.csv")
+
+    def ler_controle(self) -> dict[str, EstadoFonte]:
+        return dict(self.controle)
+
+    def gravar_controle(self, controle: dict[str, EstadoFonte]) -> None:
+        self.controle = dict(controle)
+
+    def gravar_bruto(
+        self, fonte: str, termos: Sequence[str], vagas: Sequence[Vaga], quando: datetime
+    ) -> None:
+        self.brutos[fonte] = list(vagas)
+
+    def vagas_da_fonte(self, fonte: str) -> list[Vaga]:
+        return list(self.brutos.get(fonte, []))
+
+    def todas_as_vagas(self) -> list[Vaga]:
+        return [v for vagas in self.brutos.values() for v in vagas]
+
+    def ler_detalhes(self) -> dict[str, DetalheVaga]:
+        return dict(self.detalhes)
+
+    def gravar_detalhes(self, detalhes: Mapping[str, DetalheVaga]) -> None:
+        self.detalhes = dict(detalhes)
+
+    def gravar_candidatas(self, vagas: Sequence[Mapping[str, Any]], quando: datetime) -> None:
+        self.candidatas = list(vagas)
+
+    def gravar_descartadas(self, linhas: Sequence[dict[str, str]]) -> None:
+        self.descartadas = list(linhas)
+
+    def ler_lista(self) -> list[LinhaVaga]:
+        return list(self.lista)
+
+    def gravar_lista(self, linhas: Sequence[LinhaVaga]) -> None:
+        self.lista = list(linhas)

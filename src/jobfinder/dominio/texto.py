@@ -34,6 +34,12 @@ def uf(estado: str | None) -> str:
     return ESTADOS.get(estado.lower(), estado)
 
 
+def normalizar(texto: str) -> str:
+    """Minúsculas, sem acentos, sem "(*)" e sem espaços repetidos (para comparar textos)."""
+    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return " ".join(sem_acento.replace("(*)", " ").lower().split())
+
+
 def gerar_id(nome: str) -> str:
     """'Maria José da Silva' -> 'maria-jose-da-silva'."""
     ascii_ = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()

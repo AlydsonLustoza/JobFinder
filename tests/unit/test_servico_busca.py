@@ -1,49 +1,15 @@
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from pathlib import Path
 
 from jobfinder.contratos import FonteDeVagas, Navegador
 from jobfinder.dominio.controle import EstadoFonte
 from jobfinder.dominio.erros import BloqueioDoSite, ErroDaFonte, PaginaMudou, ProibidoPeloRobots
-from jobfinder.dominio.lista_vagas import LinhaVaga
 from jobfinder.dominio.vaga import Vaga
 from jobfinder.servicos.busca import atualizar_lista, rodar_busca
-from tests.conftest import NavegadorFalso
+from tests.conftest import ArmazemEmMemoria, NavegadorFalso
 
 HOJE = date(2026, 12, 15)
 AGORA = datetime(2026, 12, 15, 9, 0, 0)
-
-
-@dataclass
-class ArmazemEmMemoria:
-    controle: dict[str, EstadoFonte] = field(default_factory=dict)
-    brutos: dict[str, list[Vaga]] = field(default_factory=dict)
-    lista: list[LinhaVaga] = field(default_factory=list)
-
-    @property
-    def arquivo_da_lista(self) -> Path:
-        return Path("vagas.csv")
-
-    def ler_controle(self) -> dict[str, EstadoFonte]:
-        return dict(self.controle)
-
-    def gravar_controle(self, controle: dict[str, EstadoFonte]) -> None:
-        self.controle = dict(controle)
-
-    def gravar_bruto(
-        self, fonte: str, termos: Sequence[str], vagas: Sequence[Vaga], quando: datetime
-    ) -> None:
-        self.brutos[fonte] = list(vagas)
-
-    def todas_as_vagas(self) -> list[Vaga]:
-        return [v for vagas in self.brutos.values() for v in vagas]
-
-    def ler_lista(self) -> list[LinhaVaga]:
-        return list(self.lista)
-
-    def gravar_lista(self, linhas: Sequence[LinhaVaga]) -> None:
-        self.lista = list(linhas)
 
 
 @dataclass

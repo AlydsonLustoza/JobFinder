@@ -2,6 +2,7 @@
 confere o robots.txt, faz pausa entre requisições, nunca faz login e para em 403/429/captcha."""
 
 import logging
+import re
 import time
 import urllib.robotparser
 from collections.abc import Callable
@@ -16,6 +17,9 @@ AGENTE = "JobFinder/0.2 (busca pessoal de emprego, uso nao comercial)"
 SINAIS_DE_BLOQUEIO = ("captcha", "recaptcha", "hcaptcha", "cf-challenge", "are you a robot", "você é um robô")
 SINAIS_DE_LOGIN = ("/login", "/sign_in", "/signin", "/entrar", "login.")
 BLOQUEIO_HTTP = frozenset({401, 403, 429})
+# Script carregado pela página (ex.: o reCAPTCHA do formulário de candidatura) não é bloqueio:
+# só conta o que aparece fora das tags <script>.
+_SCRIPTS = re.compile(r"<script\b[^>]*>.*?</script\s*>", re.S | re.I)
 log = logging.getLogger(__name__)
 
 
@@ -40,6 +44,12 @@ def criar_sessao() -> requests.Session:
     sessao = requests.Session()
     sessao.headers.update({"User-Agent": AGENTE, "Accept-Language": "pt-BR,pt;q=0.9"})
     return sessao
+
+
+def parece_bloqueio(pagina: str) -> bool:
+    """A página é um desafio de captcha ou de verificação de robô?"""
+    visivel = _SCRIPTS.sub(" ", pagina[:200_000])[:20000].lower()
+    return any(s in visivel for s in SINAIS_DE_BLOQUEIO)
 
 
 class NavegadorEducado:
@@ -98,7 +108,7 @@ class NavegadorEducado:
         final = urlsplit(resp.url.lower())
         if any(s in final.netloc + final.path for s in SINAIS_DE_LOGIN):
             raise BloqueioDoSite(f"O site pediu login ({resp.url}). O robô não faz login.")
-        if any(s in resp.text[:20000].lower() for s in SINAIS_DE_BLOQUEIO):
+        if parece_bloqueio(resp.text):
             raise BloqueioDoSite(f"O site mostrou um captcha ou verificação de robô em {url}.")
         if not resp.ok:
             raise ErroDeRede(f"O site respondeu com erro {resp.status_code} em {url}.")

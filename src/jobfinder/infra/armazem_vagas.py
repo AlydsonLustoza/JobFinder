@@ -1,17 +1,20 @@
 """Vagas guardadas em arquivos na pasta vagas/ (da pessoa ou de um teste).
 
-- bruto/<fonte>.json: o que cada robô trouxe na última rodada;
+- bruto/<fonte>.json: as vagas de cada fonte, acumuladas entre as rodadas (fonte "link" = links colados);
 - bruto/controle.json: última rodada, bloqueios e fontes desligadas;
-- vagas.csv: lista acumulada, abre no Excel (separador ";", UTF-8 com BOM);
-- descartadas.csv: vagas descartadas e o motivo (preenchido por `jf.py filtrar`).
+- bruto/detalhes.json: o que foi lido da página de cada vaga (ex.: descrição das vagas da 99jobs);
+- candidatas.json: vagas que passaram nos filtros, para o leitor-vagas (IA);
+- vagas.csv: lista de vagas, abre no Excel (separador ";", UTF-8 com BOM);
+- descartadas.csv: vagas descartadas e o motivo.
 """
 
 import csv
 import io
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from jobfinder.dominio.controle import EstadoFonte
 from jobfinder.dominio.erros import ArquivoEmUso
@@ -22,7 +25,7 @@ from jobfinder.dominio.lista_vagas import (
     linha_de_csv,
     linha_para_csv,
 )
-from jobfinder.dominio.vaga import Vaga
+from jobfinder.dominio.vaga import DetalheVaga, Vaga
 from jobfinder.infra.arquivos import gravar_json, gravar_texto_atomico, ler_json
 
 SEPARADOR = ";"
@@ -70,18 +73,42 @@ class ArmazemVagasArquivos:
             },
         )
 
-    def todas_as_vagas(self) -> list[Vaga]:
+    def vagas_da_fonte(self, fonte: str) -> list[Vaga]:
+        dados = ler_json(self.bruto / f"{fonte}.json")
+        if not isinstance(dados, dict):
+            return []
         vagas: list[Vaga] = []
-        for nome in self.nomes_fontes:
-            dados = ler_json(self.bruto / f"{nome}.json")
-            if not isinstance(dados, dict):
-                continue
-            for item in dados.get("vagas") or []:
-                try:
-                    vagas.append(Vaga.de_dict(item))
-                except (ValueError, TypeError, AttributeError) as e:
-                    log.warning("Vaga ignorada em %s.json: %s", nome, e)
+        for item in dados.get("vagas") or []:
+            try:
+                vagas.append(Vaga.de_dict(item))
+            except (ValueError, TypeError, AttributeError) as e:
+                log.warning("Vaga ignorada em %s.json: %s", fonte, e)
         return vagas
+
+    def todas_as_vagas(self) -> list[Vaga]:
+        return [v for nome in self.nomes_fontes for v in self.vagas_da_fonte(nome)]
+
+    def ler_detalhes(self) -> dict[str, DetalheVaga]:
+        dados = ler_json(self.bruto / "detalhes.json")
+        if not isinstance(dados, dict):
+            return {}
+        return {str(k): DetalheVaga.de_dict(v) for k, v in dados.items() if isinstance(v, dict)}
+
+    def gravar_detalhes(self, detalhes: Mapping[str, DetalheVaga]) -> None:
+        gravar_json(self.bruto / "detalhes.json", {k: v.para_dict() for k, v in detalhes.items()})
+
+    def gravar_candidatas(self, vagas: Sequence[Mapping[str, Any]], quando: datetime) -> None:
+        gravar_json(
+            self.pasta / "candidatas.json",
+            {"gerado_em": quando.isoformat(timespec="seconds"), "vagas": list(vagas)},
+        )
+
+    def gravar_descartadas(self, linhas: Sequence[dict[str, str]]) -> None:
+        caminho = self.pasta / "descartadas.csv"
+        try:
+            gravar_texto_atomico(caminho, _csv(COLUNAS_DESCARTADAS, linhas), encoding=CODIFICACAO)
+        except PermissionError as e:
+            raise ArquivoEmUso(f"Não consegui gravar {caminho}: o arquivo está aberto no Excel.") from e
 
     def ler_lista(self) -> list[LinhaVaga]:
         if not self.arquivo_da_lista.exists():

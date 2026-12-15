@@ -10,7 +10,9 @@ Uso:
   jf preferencias                  lê o formulário respondido e grava a parte fixa do perfil.yml
   jf validar                       confere o perfil.yml (sai com erro 1 se houver ERRO)
   jf resumo                        mostra o perfil em linguagem simples
-  jf buscar [fonte ...]            busca vagas para os cargos desejados e atualiza vagas/vagas.csv
+  jf buscar [fonte ...]            busca vagas para os cargos desejados, completa as da 99jobs e filtra
+  jf filtrar                       aplica os filtros de novo (ex.: depois de mudar o perfil)
+  jf link <endereço>               lê a página de uma vaga achada pela pessoa e filtra
   jf buscar --teste "cargo" --saida <pasta>
                                    busca de teste, sem pessoa ativa, gravando em <pasta>
 
@@ -22,19 +24,23 @@ import logging
 import os
 import sys
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 from jobfinder.dominio.erros import EntradaInvalida, ErroJobFinder
 from jobfinder.dominio.perfil import cargos_desejados
+from jobfinder.dominio.vaga import PaginaDeVaga
 from jobfinder.infra.armazem_vagas import ArmazemVagasArquivos
 from jobfinder.infra.arquivos import ler_yaml
 from jobfinder.infra.configuracao import ler_configuracao
 from jobfinder.infra.documentos import docx_para_texto, pdf_para_texto
 from jobfinder.infra.fontes import criar_fontes
+from jobfinder.infra.fontes.pagina_vaga import interpretar as ler_pagina_de_vaga
+from jobfinder.infra.municipios import carregar_municipios
 from jobfinder.infra.navegador import NavegadorEducado, criar_sessao
 from jobfinder.infra.repositorio_pessoas import RepositorioPessoasArquivos
-from jobfinder.servicos import busca, pessoas, setup
+from jobfinder.servicos import busca, filtro, pessoas, setup
 
 log = logging.getLogger("jobfinder")
 SAIDA_OK, SAIDA_ERRO, SAIDA_INESPERADA = 0, 1, 2
@@ -190,11 +196,13 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     if args.teste:
         if not args.saida:
             raise EntradaInvalida("No modo de teste, informe a pasta: --saida <pasta>")
+        perfil: dict[str, Any] = {}
         pasta_vagas, termos = _pasta_de_teste(Path(args.saida), repo.raiz), [args.teste]
         log.info("Busca de TESTE (sem pessoa ativa) para '%s'. Saída: %s", args.teste, pasta_vagas)
     else:
         pessoa = pessoas.exigir_ativa(repo)
-        termos = cargos_desejados(pessoas.exigir_perfil(repo, pessoa))
+        perfil = pessoas.exigir_perfil(repo, pessoa)
+        termos = cargos_desejados(perfil)
         if not termos:
             raise EntradaInvalida(
                 "O perfil não tem cargos_desejados: a busca ficaria sem direção. Atualize o perfil."
@@ -209,7 +217,7 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
             "Atenção: limite de uma busca por dia DESLIGADO (modo de desenvolvimento, "
             "[tool.jobfinder] limite_diario = false). Religue antes de usar com pessoas reais."
         )
-    armazem = ArmazemVagasArquivos(pasta_vagas, list(todas))
+    armazem = _armazem(pasta_vagas)
     sessao = criar_sessao()
     log.info("(pausa de 5 segundos entre cada página, para não sobrecarregar os sites)")
     try:
@@ -221,17 +229,102 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
             hoje=date.today(),
             limite_diario=config.limite_diario,
         )
+        log.info("\nResultado por fonte:")
+        for r in resultados:
+            log.info("  %s: %s", r.fonte, r.descrever())
+        if args.teste:
+            total, novas = busca.atualizar_lista(armazem, date.today())
+            log.info("\nLista de vagas (sem filtro, teste): %s", armazem.arquivo_da_lista)
+            log.info("  %d vagas no total, %d novas nesta rodada.", total, novas)
+            return SAIDA_OK
+        if "99jobs" in fontes:
+            _completar_99jobs(armazem, NavegadorEducado(sessao), perfil)
     finally:
         sessao.close()
-    log.info("\nResultado por fonte:")
-    for r in resultados:
-        log.info("  %s: %s", r.fonte, r.descrever())
-    total, novas = busca.atualizar_lista(armazem, date.today())
-    log.info("\nLista de vagas (abre no Excel): %s", armazem.arquivo_da_lista)
-    log.info("  %d vagas no total, %d novas nesta rodada.", total, novas)
-    log.info(
-        "  A nota (A a D) e os descartes entram quando 'jf.py filtrar' e 'jf.py nota' estiverem prontos."
+    _mostrar_filtro(
+        filtro.filtrar(armazem, perfil, date.today(), datetime.now, carregar_municipios()), armazem
     )
+    return SAIDA_OK
+
+
+def _armazem(pasta_vagas: Path) -> ArmazemVagasArquivos:
+    return ArmazemVagasArquivos(pasta_vagas, [*criar_fontes(), filtro.FONTE_LINK])
+
+
+def _completar_99jobs(
+    armazem: ArmazemVagasArquivos, navegador: NavegadorEducado, perfil: dict[str, Any]
+) -> None:
+    def ler(url: str) -> PaginaDeVaga:
+        return ler_pagina_de_vaga(navegador.pegar(url))
+
+    r = filtro.completar_99jobs(armazem, ler, perfil, date.today(), municipios=carregar_municipios())
+    if r.lidas or r.sem_dados or r.problema:
+        log.info(
+            "  99jobs: abri %d páginas de vaga (%d com a descrição, %d sem os dados).",
+            r.lidas + r.sem_dados,
+            r.lidas,
+            r.sem_dados,
+        )
+    if r.faltaram:
+        log.info("  99jobs: %d páginas ficaram para a próxima rodada (limite por rodada).", r.faltaram)
+    if r.problema:
+        log.warning("  99jobs: %s", r.problema)
+
+
+def _mostrar_filtro(r: filtro.ResultadoFiltro, armazem: ArmazemVagasArquivos) -> None:
+    log.info("\nFiltro (regras fixas, sem IA):")
+    log.info("  %d vagas boas para avaliar", r.contar("candidata"))
+    log.info("  %d vagas para conferir (status 'verificar'; veja a coluna Alertas)", r.contar("verificar"))
+    log.info(
+        "  %d vagas descartadas e %d repetidas (motivo em descartadas.csv)",
+        r.contar("descartada"),
+        r.repetidas,
+    )
+    for motivo, quantas in r.motivos.most_common():
+        log.info("    - %s: %d", motivo, quantas)
+    log.info("\nLista de vagas (abre no Excel): %s", armazem.arquivo_da_lista)
+    log.info("  %d vagas novas na lista nesta rodada.", r.novas_na_lista)
+    log.info("  A nota (A a D) entra quando o leitor-vagas e o 'jf.py nota' estiverem prontos.")
+
+
+def _filtrar(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    perfil = pessoas.exigir_perfil(repo, pessoa)
+    log.info("Pessoa: %s", pessoa.nome)
+    armazem = _armazem(pessoa.pasta / "vagas")
+    _mostrar_filtro(
+        filtro.filtrar(armazem, perfil, date.today(), datetime.now, carregar_municipios()), armazem
+    )
+    return SAIDA_OK
+
+
+def _link(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    perfil = pessoas.exigir_perfil(repo, pessoa)
+    log.info("Pessoa: %s", pessoa.nome)
+    armazem = _armazem(pessoa.pasta / "vagas")
+    sessao = criar_sessao()
+    try:
+        navegador = NavegadorEducado(sessao)
+        vaga, organizada = filtro.colar_link(
+            armazem, lambda url: ler_pagina_de_vaga(navegador.pegar(url)), args.endereco, datetime.now
+        )
+    finally:
+        sessao.close()
+    log.info("Vaga lida: %s%s", vaga.titulo, f" ({vaga.empresa})" if vaga.empresa else "")
+    if not organizada:
+        log.warning("Atenção: a página não tinha os dados organizados da vaga; guardei o texto da página.")
+    resultado = filtro.filtrar(armazem, perfil, date.today(), datetime.now, carregar_municipios())
+    situacao = next((a for a in resultado.avaliacoes if a.vaga.link == vaga.link), None)
+    if situacao is None:
+        log.info("Resultado: é a mesma vaga de outra que já estava na lista (veja descartadas.csv).")
+    elif situacao.descarte:
+        log.info("Resultado: descartada. Motivo: %s", "; ".join(situacao.descarte))
+    elif situacao.alertas:
+        log.info("Resultado: na lista, para conferir: %s", "; ".join(situacao.alertas))
+    else:
+        log.info("Resultado: passou nos filtros e está na lista com o status 'novo'.")
+    log.info("Lista de vagas (abre no Excel): %s", armazem.arquivo_da_lista)
     return SAIDA_OK
 
 
@@ -264,6 +357,8 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument("fontes", nargs="*", help="gupy, 99jobs (padrão: todas)")
     b.add_argument("--teste", help="cargo para uma busca de teste, sem pessoa ativa")
     b.add_argument("--saida", help="pasta de saída da busca de teste")
+    comando("filtrar", _filtrar, "aplica de novo os filtros às vagas guardadas")
+    comando("link", _link, "lê a página de uma vaga achada pela pessoa").add_argument("endereco")
     return p
 
 

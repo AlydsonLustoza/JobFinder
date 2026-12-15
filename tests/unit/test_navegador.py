@@ -2,7 +2,7 @@ import pytest
 import requests
 
 from jobfinder.dominio.erros import BloqueioDoSite, ErroDeRede, ProibidoPeloRobots
-from jobfinder.infra.navegador import AGENTE, NavegadorEducado, criar_sessao
+from jobfinder.infra.navegador import AGENTE, NavegadorEducado, criar_sessao, parece_bloqueio
 from tests.conftest import RespostaFalsa, SessaoFalsa
 
 ROBOTS = "https://x.com/robots.txt"
@@ -89,3 +89,11 @@ def test_sessao_real_se_identifica() -> None:
         assert sessao.headers["User-Agent"] == AGENTE
     finally:
         sessao.close()
+
+
+def test_script_de_recaptcha_nao_e_bloqueio() -> None:
+    pagina = "<html><script src=https://www.google.com/recaptcha/api.js async></script><h1>Vaga</h1></html>"
+    assert not parece_bloqueio(pagina)
+    assert not parece_bloqueio("<script>var captcha = 1;</script><p>Atendente</p>")
+    assert parece_bloqueio("<script src=x.js></script><div class='g-recaptcha'></div>")
+    assert parece_bloqueio("<title>Are you a robot?</title>")

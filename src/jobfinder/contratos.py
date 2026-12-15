@@ -1,7 +1,7 @@
 """Contratos entre as camadas. Os serviços dependem destes Protocols, nunca das implementações:
 assim os testes usam versões falsas e a infraestrutura pode ser trocada."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -9,7 +9,7 @@ from typing import Any, Protocol
 from jobfinder.dominio.controle import EstadoFonte
 from jobfinder.dominio.lista_vagas import LinhaVaga
 from jobfinder.dominio.pessoa import Pessoa
-from jobfinder.dominio.vaga import Vaga
+from jobfinder.dominio.vaga import DetalheVaga, PaginaDeVaga, Vaga
 
 
 class Navegador(Protocol):
@@ -38,7 +38,15 @@ class ArmazemDeVagas(Protocol):
     def gravar_bruto(
         self, fonte: str, termos: Sequence[str], vagas: Sequence[Vaga], quando: datetime
     ) -> None: ...
+    def vagas_da_fonte(self, fonte: str) -> list[Vaga]: ...
     def todas_as_vagas(self) -> list[Vaga]: ...
+    def ler_detalhes(self) -> dict[str, DetalheVaga]: ...
+    def gravar_detalhes(self, detalhes: Mapping[str, DetalheVaga]) -> None: ...
+    def gravar_candidatas(self, vagas: Sequence[Mapping[str, Any]], quando: datetime) -> None: ...
+    def gravar_descartadas(self, linhas: Sequence[dict[str, str]]) -> None:
+        """Levanta ArquivoEmUso se o arquivo estiver aberto em outro programa."""
+        ...
+
     def ler_lista(self) -> list[LinhaVaga]: ...
     def gravar_lista(self, linhas: Sequence[LinhaVaga]) -> None:
         """Levanta ArquivoEmUso se o arquivo estiver aberto em outro programa."""
@@ -61,6 +69,12 @@ class RepositorioPessoas(Protocol):
     def gravar_texto(self, pessoa: Pessoa, relativo: str, texto: str) -> None: ...
     def ler_yaml(self, pessoa: Pessoa, relativo: str) -> dict[str, Any] | None: ...
     def gravar_perfil(self, pessoa: Pessoa, perfil: dict[str, Any]) -> None: ...
+
+
+class LeitorDePagina(Protocol):
+    def __call__(self, url: str) -> PaginaDeVaga:
+        """Abre a página de UMA vaga e lê os dados. Levanta ErroDaFonte se o site bloquear."""
+        ...
 
 
 class ConversorDeDocumento(Protocol):

@@ -4,7 +4,7 @@ Sistema que lê o currículo de uma pessoa, busca vagas e gera currículos e men
 
 ## Script primeiro, IA só onde for preciso (muito importante)
 
-- Tudo o que segue uma regra fixa é feito por script Python (`jf.py` e o pacote `src/jobfinder/`): cadastro, conversão de arquivos, formulário, busca por API ou e-mail de alerta, filtros objetivos, nota, criação de pastas, DOCX, conferências e lembretes.
+- Tudo o que segue uma regra fixa é feito por script Python (`jf.py` e o pacote `src/jobfinder/`): cadastro, conversão de arquivos, formulário, busca por robô ou link colado, filtros objetivos, nota, criação de pastas, DOCX, conferências e lembretes.
 - A IA só entra para entender texto livre (currículo, descrição da vaga) ou escrever texto novo (currículo ajustado, mensagem, follow-up, entrevista).
 - A IA devolve dados simples (sim/não, listas, classificações) sempre que possível. Quem soma a nota e grava os arquivos finais é o script.
 - Antes de pedir algo à IA, verificar se já existe (ou deveria existir) um script para isso.
@@ -25,7 +25,7 @@ Prioridade: primeiro código claro e testado, depois seguro, e só então otimiz
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict` sem erros. `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- Testes com `pytest` (unitários em `tests/unit/`, integração em `tests/integracao/`), sem acessar a internet; cobertura medida (hoje 139 testes, 98%).
+- Testes com `pytest` (unitários em `tests/unit/`, integração em `tests/integracao/`), sem acessar a internet; cobertura medida (hoje 261 testes, 98%).
 - Mensagens pela biblioteca `logging`, nunca `print`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; a pessoa nunca vê stack trace (só com `--debug`).
 - Ambiente isolado com `uv` (`.venv`) e dependências fixadas em `uv.lock`.
 
@@ -53,7 +53,7 @@ O `pre-commit` (`.pre-commit-config.yaml`, já ativado) roda as mesmas checagens
 
 ## Situação atual (2026-12-15)
 
-- Fase 1 (Base) concluída; o `jf.py buscar` da fase 2 já funciona. Próximo passo sugerido: `jf.py filtrar`.
+- Fases 1 (Base) e 2 (Busca: `buscar`, `filtrar`, `link`, lista de municípios do IBGE) concluídas em 2026-12-15, com a conferência de 20 vagas feita pelo usuário. Próximo passo: fase 3 (leitor-vagas e `jf.py nota`).
 - Pessoas cadastradas: só fictícias, `teste-ficticio` (ensino médio, CLT) e `teste-universitaria` (faculdade, estágio). As duas passaram pelo `/setup` completo.
 - Ajuste temporário ativo: limite de uma busca por dia desligado (ver Regras fixas).
 - Detalhes, pendências e decisões em aberto: seção 0 do plano.
@@ -74,7 +74,7 @@ O `pre-commit` (`.pre-commit-config.yaml`, já ativado) roda as mesmas checagens
 - **Trava contra invenção.** No currículo gerado, todo dado precisa ter origem no currículo base ou nas respostas. Dado sem origem não é aceito em silêncio nem tratado como mentira: vira pergunta de confirmação para a pessoa. Confirmado, vai para `respostas.md` e fica; não confirmado, sai do texto.
 - **Nunca enviar** candidatura, e-mail ou mensagem. Só gerar rascunhos. O envio é sempre manual, feito pela pessoa.
 - Nunca digitar senha de plataforma nem contornar login, captcha ou bloqueio. Se um site pedir login, parar e avisar.
-- **Robô só onde não é proibido** (decisão do usuário em 2026-12-15). O robô de busca roda só nas plataformas cujos termos de uso não proíbem robôs, scraping ou acesso automatizado **e** cujo robots.txt não bloqueia a busca. Uso pessoal, não comercial. Limites de todo robô (seção 7.3 do plano): uma vez por dia, uma página por cargo, pausa de 5 s, sem login, sem endereços internos, reler o robots.txt antes de cada rodada, parar em 403/429/captcha. Nas plataformas que proíbem robô: só alertas por e-mail ou link colado pela pessoa. Plataforma nova só recebe robô depois de verificar termos e robots.txt e registrar na tabela do plano.
+- **Robô só onde não é proibido** (decisão do usuário em 2026-12-15). O robô de busca roda só nas plataformas cujos termos de uso não proíbem robôs, scraping ou acesso automatizado **e** cujo robots.txt não bloqueia a busca. Uso pessoal, não comercial. Limites de todo robô (seção 7.3 do plano): uma vez por dia, uma página por cargo, pausa de 5 s, sem login, sem endereços internos, reler o robots.txt antes de cada rodada, parar em 403/429/captcha. Nas plataformas que proíbem robô: só link colado pela pessoa. Alertas por e-mail não serão feitos (decisão de 2026-12-15). Plataforma nova só recebe robô depois de verificar termos e robots.txt e registrar na tabela do plano.
 - **TEMPORÁRIO (desde 2026-12-15): limite de uma busca por dia desligado** até o projeto ficar pronto, pela opção `limite_diario = false` em `[tool.jobfinder]` do `pyproject.toml`. O `jf.py buscar` avisa toda vez. Pausa de 5 s, robots.txt e paradas por bloqueio/captcha/login continuam valendo. **Religar (`limite_diario = true`) antes de usar com pessoas reais.**
 - **Pessoas fictícias de teste:** `pessoas/teste-ficticio/` (ensino médio, CLT) e `pessoas/teste-universitaria/` (faculdade, estágio; currículo em PDF). Todos os dados são inventados e marcados como fictícios, inclusive as respostas às perguntas; servem só para testar o sistema. Nunca usar os dados delas para outra pessoa.
 - Registrar a fonte (URL) e a data de coleta de cada vaga.
@@ -90,10 +90,10 @@ O `pre-commit` (`.pre-commit-config.yaml`, já ativado) roda as mesmas checagens
 | `entrada/` | a pessoa (currículo original, formulário respondido); `jf.py curriculo` (`curriculo.txt`); `jf.py formulario` (`formulario.md`); perfilador (`analise.md`, `habilidades.yml`); `jf.py preferencias` e agente principal (`respostas.md`, sempre acrescentando, nunca apagando) |
 | `perfil.yml` | só `jf.py preferencias`: parte fixa (cargos, contrato, modalidade, cidades, nível, salário, escolaridade, idiomas, horários, contato, palavras eliminatórias) vinda do formulário, mais `palavras_chave`, `requisitos_que_nao_tem` e `pendencias` vindas de `entrada/habilidades.yml` (gravado pelo perfilador); segue `modelos/perfil-modelo.yml` |
 | `curriculo-base.md` | perfilador |
-| `vagas/bruto/<fonte>.json`, `vagas/bruto/controle.json` | `jf.py buscar` (um arquivo por fonte; o controle guarda a última rodada e os bloqueios) |
+| `vagas/bruto/<fonte>.json`, `vagas/bruto/controle.json`, `vagas/bruto/detalhes.json` | `jf.py buscar` e `jf.py link` (um arquivo por fonte, vagas guardadas por 60 dias; `link.json` = links colados; o controle guarda a última rodada e os bloqueios; detalhes = descrição lida na página das vagas da 99jobs) |
 | `vagas/candidatas.json` | `jf.py filtrar` |
 | `vagas/avaliacao/<vaga>.json` | leitor-vagas (IA), um arquivo por vaga |
-| `vagas/vagas.csv` (abre no Excel; separador ";", UTF-8 com BOM) | `jf.py buscar` (por enquanto, sem nota), depois `jf.py filtrar` e `jf.py nota`; as colunas Status e Observações, preenchidas à mão, são sempre preservadas. Vaga com requisito incerto fica com Status "perguntar" |
+| `vagas/vagas.csv` (abre no Excel; separador ";", UTF-8 com BOM) | `jf.py filtrar` (chamado também pelo `buscar` e pelo `link`), depois `jf.py nota`; só vagas que passaram no filtro, com status "novo" ou "verificar" (motivo na coluna Alertas). Nota, Observações e qualquer status escrito à mão são sempre preservados. Vaga com requisito incerto fica com Status "perguntar" |
 | `vagas/descartadas.csv` | `jf.py filtrar` (vaga, link e motivo) |
 | `vagas/perguntas.md` | `jf.py nota` |
 | `candidaturas/<pasta-da-vaga>/` | `jf.py preparar` (`vaga.md`); redator (`curriculo.md`, `mensagem.md`); `jf.py conferir` (`conferencia.md`); revisor (`revisao.md`, opcional); `jf.py docx` (`curriculo.docx`) |
@@ -125,8 +125,9 @@ Os antigos agentes "buscador" e "triador" não existem mais: viraram scripts.
 | `python jf.py resumo` | mostra o perfil em linguagem simples | pronto |
 | `python jf.py formulario [--refazer]` | gera `entrada/formulario.md`, já preenchido com o perfil e o óbvio do currículo | pronto |
 | `python jf.py preferencias` | lê o formulário e grava o `perfil.yml` (junta `entrada/habilidades.yml`); pergunta 8 vai para `respostas.md` | pronto |
-| `python jf.py buscar [fonte]` | robô da Gupy e da 99jobs para os cargos desejados; grava `bruto/<fonte>.json` e atualiza `vagas.csv`. Teste sem pessoa: `--teste "cargo" --saida <pasta>` (fora de `pessoas/`) | pronto |
-| `python jf.py filtrar` | deduplica e aplica os filtros objetivos | a fazer |
+| `python jf.py buscar [fonte]` | robô da Gupy e da 99jobs para os cargos desejados; lê a descrição das vagas da 99jobs que passam nos filtros (até 20 por rodada) e filtra. Teste sem pessoa e sem filtro: `--teste "cargo" --saida <pasta>` (fora de `pessoas/`) | pronto |
+| `python jf.py filtrar` | deduplica e aplica os filtros objetivos de novo (ex.: depois de mudar o perfil) | pronto |
+| `python jf.py link <endereço>` | lê a página de uma vaga achada pela pessoa (qualquer site cujo robots.txt deixe) e filtra | pronto |
 | `python jf.py nota` | soma a nota A–D e agrupa perguntas | a fazer |
 | `python jf.py preparar <vaga>` | cria a pasta da candidatura e o `vaga.md` | a fazer |
 | `python jf.py conferir <vaga>` | trava contra invenção, 1 página, empresa e cargo na mensagem, palavra-chave, português (LanguageTool) | a fazer |
@@ -139,8 +140,8 @@ Filtros (quem aplica cada um) e cálculo da nota: seções 9 e 10 do plano.
 
 Nenhuma plataforma tem API pública de vagas para candidatos (verificado em 2026-12-15). Fontes:
 - **Com robô:** Gupy e 99jobs (termos não falam de robôs e o robots.txt não bloqueia).
-- **Sem robô, só alertas por e-mail:** InfoJobs e Indeed (termos proíbem robôs e scraping de forma explícita); Vagas.com e Catho (robots.txt bloqueia a busca).
-- **Qualquer plataforma:** link de vaga colado pela pessoa (o script lê só aquela página).
+- **Sem robô de busca:** InfoJobs e Indeed (termos proíbem robôs e scraping de forma explícita); Vagas.com e Catho (robots.txt bloqueia a busca). Para elas: só link colado.
+- **Qualquer plataforma:** link de vaga colado pela pessoa (`jf.py link`): o script lê só aquela página, inclusive em InfoJobs e Indeed, desde que o robots.txt do site deixe (decisão do usuário em 2026-12-15). Nunca endereço IP ou de rede interna.
 - **Portais de carreira das empresas-alvo:** caso a caso, verificando termos e robots.txt antes.
 
 Cada fonte é um módulo em `src/jobfinder/infra/fontes/`. Detalhes na seção 7.3 do plano.
@@ -149,5 +150,5 @@ Cada fonte é um módulo em `src/jobfinder/infra/fontes/`. Detalhes na seção 7
 
 - `/pessoa`: lista, cadastra (`/pessoa nova Nome`) ou troca (`/pessoa <id>`) a pessoa ativa.
 - `/setup [id]`: currículo → formulário (`formulario` + `preferencias`) → perfilador (análise, perguntas, geração) → `preferencias` de novo → `validar` e `resumo`.
-- `/triar`, `/apply`, `/interview`, `/followup`: fases seguintes (ainda não implementados). A busca (`jf.py buscar` + `filtrar`) é por script e não precisa de comando de IA.
+- `/triar`, `/apply`, `/interview`, `/followup`: fases seguintes (ainda não implementados). A busca (`jf.py buscar`, `filtrar`, `link`) é por script e não precisa de comando de IA.
 - Login por pessoa (site próprio): proposta da seção 12 do plano, ainda a decidir.

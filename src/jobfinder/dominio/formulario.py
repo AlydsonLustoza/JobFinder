@@ -11,7 +11,6 @@ quem a interpreta é o perfilador (IA).
 
 import copy
 import re
-import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -26,7 +25,7 @@ from jobfinder.dominio.perfil import (
     REGIMES,
     TEXTO,
 )
-from jobfinder.dominio.texto import ESTADOS, uf
+from jobfinder.dominio.texto import ESTADOS, normalizar, uf
 
 Tipo = Literal["texto", "lista", "numero", "multipla", "unica", "idiomas", "livre"]
 ESCOLHAS: frozenset[str] = frozenset({"multipla", "unica"})
@@ -93,7 +92,7 @@ PERGUNTAS: tuple[Pergunta, ...] = (
               _opcoes(MODALIDADES, EXPLICACAO), obrigatorio=True),
         Campo("preferencias.cidades_aceitas",
               "Cidades onde aceita trabalhar (só para híbrido ou presencial)", "lista"),
-    ), "Pode marcar mais de um."),
+    ), "Pode marcar mais de um. Cidade de outro estado: escreva com a sigla (ex.: Juazeiro-BA)."),
     Pergunta(4, "Nível da vaga", (
         Campo("preferencias.niveis", "Níveis de vaga que fazem sentido para você (*)", "multipla",
               _opcoes(NIVEIS, NIVEIS_TEXTO), obrigatorio=True),
@@ -161,12 +160,6 @@ class RespostasFormulario:
 
 
 # ---- utilitários -------------------------------------------------------------------------------------
-
-
-def normalizar(texto: str) -> str:
-    """Minúsculas, sem acentos, sem "(*)" e sem espaços repetidos (para comparar rótulos)."""
-    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
-    return " ".join(sem_acento.replace("(*)", " ").lower().split())
 
 
 def _curto(rotulo: str) -> str:

@@ -25,7 +25,7 @@ idiomas: []                  # além do português. Ex.: - {idioma: Inglês, niv
 preferencias:
   regimes_aceitos: []        # CLT | PJ | estagio | temporario | aprendiz | autonomo
   modalidades_aceitas: []    # remoto | hibrido | presencial
-  cidades_aceitas: []        # obrigatório se aceitar hibrido ou presencial
+  cidades_aceitas: []        # obrigatório se aceitar hibrido ou presencial; sem sigla = estado onde mora; outro estado: "Juazeiro-BA"
   niveis: []                 # aprendiz | estagio | sem_experiencia | junior | pleno | senior
 
 disponibilidade:

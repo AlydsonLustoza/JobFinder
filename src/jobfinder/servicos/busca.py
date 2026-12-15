@@ -9,7 +9,7 @@ from jobfinder.contratos import ArmazemDeVagas, FonteDeVagas, Navegador
 from jobfinder.dominio.controle import EstadoFonte, motivo_para_pular
 from jobfinder.dominio.erros import BloqueioDoSite, ErroDaFonte, ProibidoPeloRobots
 from jobfinder.dominio.lista_vagas import mesclar
-from jobfinder.dominio.vaga import Vaga
+from jobfinder.dominio.vaga import Vaga, acumular
 
 log = logging.getLogger(__name__)
 
@@ -89,7 +89,8 @@ def rodar_busca(
         )
         if termos_ok:
             estado.ultima_rodada = hoje.isoformat()
-            armazem.gravar_bruto(nome, termos_ok, list(coletadas.values()), agora())
+            historico = acumular(armazem.vagas_da_fonte(nome), coletadas.values(), hoje)
+            armazem.gravar_bruto(nome, termos_ok, historico, agora())
         resultados.append(
             ResultadoFonte(nome, len(coletadas), len(termos_ok), len(termos), problema=problema)
         )
