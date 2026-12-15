@@ -118,6 +118,9 @@ class ArmazemEmMemoria:
     detalhes: dict[str, DetalheVaga] = field(default_factory=dict)
     candidatas: list[Mapping[str, Any]] = field(default_factory=list)
     descartadas: list[dict[str, str]] = field(default_factory=list)
+    avaliacoes: dict[str, Any] = field(default_factory=dict)
+    para_leitura: dict[str, str] = field(default_factory=dict)
+    perguntas: str = ""
 
     @property
     def arquivo_da_lista(self) -> Path:
@@ -151,6 +154,15 @@ class ArmazemEmMemoria:
 
     def gravar_descartadas(self, linhas: Sequence[dict[str, str]]) -> None:
         self.descartadas = list(linhas)
+
+    def ler_avaliacoes(self) -> dict[str, Any]:
+        return dict(self.avaliacoes)
+
+    def gravar_para_leitura(self, textos: Mapping[str, str]) -> None:
+        self.para_leitura = dict(textos)
+
+    def gravar_perguntas(self, texto: str) -> None:
+        self.perguntas = texto
 
     def ler_lista(self) -> list[LinhaVaga]:
         return list(self.lista)

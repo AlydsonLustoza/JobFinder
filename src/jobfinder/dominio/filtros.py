@@ -46,7 +46,7 @@ SO_COMISSAO: tuple[str, ...] = (
 )  # fmt: skip
 PCD: tuple[str, ...] = ("pcd", "pessoa com deficiencia", "pessoas com deficiencia")
 # A frase vai até o fim da sentença; o ponto do milhar ("1.800") não encerra a frase.
-_SALARIO = re.compile(r"(?:salario|remuneracao)(?:[^.;\n]|\.(?=\d)){0,60}")
+_SALARIO = re.compile(r"(?:salario|remuneracao|bolsa)(?:[^.;\n]|\.(?=\d)){0,60}")
 _REAIS = re.compile(r"r\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?")
 
 

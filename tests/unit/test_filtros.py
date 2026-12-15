@@ -221,6 +221,7 @@ def test_criterios_ignoram_valores_estranhos() -> None:
     [
         ("Salário: R$ 1.800,00", 1800.0),
         ("Remuneração de R$1500 + benefícios", 1500.0),
+        ("Bolsa-auxílio de R$ 1.300,00 e vale-transporte", 1300.0),
         ("Salário compatível com o mercado. Vale de R$ 30,00", None),
         ("Salário R$ 50", None),
         ("Sem valores", None),

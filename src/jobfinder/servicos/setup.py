@@ -8,6 +8,7 @@ from typing import Any
 from jobfinder.contratos import RepositorioPessoas
 from jobfinder.dominio import formulario as regras
 from jobfinder.dominio.erros import EntradaInvalida
+from jobfinder.dominio.nota import registrar_resposta
 from jobfinder.dominio.perfil import Validacao, validar_perfil
 from jobfinder.dominio.pessoa import Pessoa
 
@@ -87,3 +88,27 @@ def gravar_preferencias(
     repo.gravar_perfil(pessoa, perfil)
     gravou = _guardar_resposta_livre(repo, pessoa, respostas.livre, hoje)
     return ResultadoPreferencias(validacao, gravou, habilidades is not None)
+
+
+# ---- respostas às perguntas sobre as vagas (fase 3) ----------------------------------------------------
+
+REQUISITOS_RESPONDIDOS = "entrada/requisitos.yml"
+
+
+def ler_respondidos(repo: RepositorioPessoas, pessoa: Pessoa) -> dict[str, Any]:
+    return repo.ler_yaml(pessoa, REQUISITOS_RESPONDIDOS) or {}
+
+
+def responder(
+    repo: RepositorioPessoas, pessoa: Pessoa, requisito: str, *, tem: bool, detalhes: str, hoje: date
+) -> None:
+    """Grava a resposta da pessoa sobre um requisito: o texto em respostas.md (vale como origem para o
+    currículo) e o sim/não em entrada/requisitos.yml (para o script refazer as notas)."""
+    requisito = " ".join(requisito.split())
+    novo_yml = registrar_resposta(ler_respondidos(repo, pessoa), requisito, tem)  # valida o nome
+    detalhe = " ".join(detalhes.split())
+    linha = f"- {requisito}: {'sim' if tem else 'não'}." + (f" {detalhe}" if detalhe else "")
+    atual = repo.ler_texto(pessoa, RESPOSTAS) or CABECALHO_RESPOSTAS
+    bloco = regras.bloco_de_respostas(hoje.isoformat(), "perguntas sobre as vagas", linha)
+    repo.gravar_texto(pessoa, RESPOSTAS, atual.rstrip("\n") + "\n" + bloco)
+    repo.gravar_texto(pessoa, REQUISITOS_RESPONDIDOS, novo_yml)

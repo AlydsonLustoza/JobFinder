@@ -61,8 +61,9 @@ CAMPOS_MANUAIS: frozenset[str] = frozenset({"nota", "status", "observacoes"})
 COLUNAS_DESCARTADAS: tuple[str, ...] = ("Cargo", "Empresa", "Motivo", "Fonte", "Link", "Data")
 STATUS_NOVO = "novo"
 STATUS_VERIFICAR = "verificar"
+STATUS_PERGUNTAR = "perguntar"
 # Status que o sistema escreve sozinho. Qualquer outro (ex.: "candidatado") foi a pessoa que escreveu.
-STATUS_AUTOMATICOS = frozenset({"", STATUS_NOVO, STATUS_VERIFICAR})
+STATUS_AUTOMATICOS = frozenset({"", STATUS_NOVO, STATUS_VERIFICAR, STATUS_PERGUNTAR})
 
 
 def proteger_formula(texto: str) -> str:
@@ -82,10 +83,12 @@ def linha_para_csv(linha: LinhaVaga) -> dict[str, str]:
     return saida
 
 
-def _linha(v: Vaga, anterior: LinhaVaga, hoje: date, *, status: str, alertas: str) -> LinhaVaga:
+def _linha(
+    v: Vaga, anterior: LinhaVaga, hoje: date, *, status: str, alertas: str, nota: str | None = None
+) -> LinhaVaga:
     coleta = (v.coletada_em or hoje.isoformat())[:10]
     return LinhaVaga(
-        nota=anterior.nota,
+        nota=anterior.nota if nota is None else nota,
         status=status,
         alertas=alertas,
         cargo=v.titulo,
@@ -123,14 +126,19 @@ def mesclar(antigas: Iterable[LinhaVaga], vagas: Iterable[Vaga], hoje: date) -> 
 
 
 def montar_lista(
-    antigas: Iterable[LinhaVaga], avaliacoes: Iterable[Avaliacao], hoje: date
+    antigas: Iterable[LinhaVaga],
+    avaliacoes: Iterable[Avaliacao],
+    hoje: date,
+    notas: Mapping[str, tuple[str, str]] | None = None,
 ) -> tuple[list[LinhaVaga], int]:
     """A lista de vagas depois do filtro. Devolve (linhas ordenadas, quantas vagas são novas).
 
     - vaga descartada sai da lista (vai para descartadas.csv), a menos que a pessoa já tenha
       escrito um status nela (ex.: "candidatado"): aí fica, com o motivo em Alertas;
     - vaga que passou fica com o status "novo", ou "verificar" se tiver alertas;
-    - status escrito pela pessoa, Nota e Observações nunca são trocados;
+    - vaga lida pela IA (``notas``: link -> (letra, status)) recebe a letra na coluna Nota e o status
+      do script ("novo", "verificar" ou "perguntar");
+    - status escrito pela pessoa e Observações nunca são trocados;
     - linha antiga cuja vaga não está mais guardada (ex.: coletada há mais de 60 dias) sai,
       a menos que a pessoa tenha escrito um status nela."""
     antigas = list(antigas)
@@ -153,8 +161,13 @@ def montar_lista(
         else:
             alertas = "; ".join(av.alertas)
         automatico = STATUS_VERIFICAR if av.alertas else STATUS_NOVO
+        letra: str | None = None
+        if notas and v.link in notas:
+            letra, automatico = notas[v.link]
         status = anterior.status if anterior is not None and manual else automatico
-        por_link[v.link] = _linha(v, anterior or LinhaVaga(), hoje, status=status, alertas=alertas)
+        por_link[v.link] = _linha(
+            v, anterior or LinhaVaga(), hoje, status=status, alertas=alertas, nota=letra
+        )
     return _ordenar(por_link.values()), len(por_link.keys() - ja_existiam)
 
 

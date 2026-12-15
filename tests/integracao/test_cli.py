@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from jobfinder import cli
+from jobfinder.dominio.nota import nome_do_arquivo
 from jobfinder.infra.arquivos import gravar_yaml
 from jobfinder.infra.navegador import NavegadorEducado
 from tests.conftest import ITEM_GUPY, PAGINA_99JOBS, RespostaFalsa, SessaoFalsa, pagina_gupy
@@ -280,3 +281,55 @@ def test_link_colado(tmp_path: Path, internet_falsa: SessaoFalsa, capsys: pytest
     )
     assert rodar(tmp_path, "link", "https://www.vagas.exemplo.com.br/vaga/3") == 1
     assert "robots.txt não permite" in capsys.readouterr().out
+
+
+def test_triar_nota_e_responder(
+    tmp_path: Path, internet_falsa: SessaoFalsa, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    pasta = tmp_path / "pessoas" / "ana-lima"
+    gravar_yaml(pasta / "perfil.yml", {**PERFIL_ANA, "palavras_chave": ["Excel"]})
+    assert rodar(tmp_path, "buscar", "gupy") == 0
+    capsys.readouterr()
+
+    assert rodar(tmp_path, "triar") == 0
+    saida = capsys.readouterr().out
+    nome = nome_do_arquivo("gupy:101")
+    assert f"lote 1: {nome}" in saida
+    entrada = (pasta / "vagas" / "avaliacao" / "entrada" / f"{nome}.md").read_text(encoding="utf-8")
+    assert "gupy:101" in entrada and "Atender clientes" in entrada
+
+    avaliacao = {
+        "vaga": "gupy:101",
+        "requisitos": [
+            {"nome": "Excel", "obrigatorio": True, "situacao": "tem", "origem": "perfil"},
+            {"nome": "Arquivo de documentos", "obrigatorio": True, "situacao": "incerto"},
+        ],
+        "cargo": 26,
+        "clareza": 8,
+        "empresa_identificada": True,
+        "exige": {},
+        "golpe": "",
+    }
+    (pasta / "vagas" / "avaliacao" / f"{nome}.json").write_text(json.dumps(avaliacao), encoding="utf-8")
+    assert rodar(tmp_path, "nota") == 0
+    saida = capsys.readouterr().out
+    assert "1 vagas esperando resposta da pessoa" in saida
+    perguntas = (pasta / "vagas" / "perguntas.md").read_text(encoding="utf-8")
+    assert "## Arquivo de documentos (1 vaga)" in perguntas
+
+    assert rodar(tmp_path, "responder", "Arquivo de documentos", "talvez") == 1
+    assert rodar(tmp_path, "responder", "Arquivo de documentos", "sim", "estágio", "na", "escola") == 0
+    respostas = (pasta / "entrada" / "respostas.md").read_text(encoding="utf-8")
+    assert "perguntas sobre as vagas" in respostas
+    assert "- Arquivo de documentos: sim. estágio na escola" in respostas
+    assert "Arquivo de documentos" in (pasta / "entrada" / "requisitos.yml").read_text(encoding="utf-8")
+    capsys.readouterr()
+
+    assert rodar(tmp_path, "nota") == 0
+    saida = capsys.readouterr().out
+    assert "esperando resposta" not in saida
+    linhas = (pasta / "vagas" / "vagas.csv").read_text(encoding="utf-8-sig")
+    assert ";verificar;" in linhas or ";novo;" in linhas
+    assert rodar(tmp_path, "triar") == 0
+    assert "Nenhuma vaga esperando leitura" in capsys.readouterr().out

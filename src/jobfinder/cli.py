@@ -13,6 +13,10 @@ Uso:
   jf buscar [fonte ...]            busca vagas para os cargos desejados, completa as da 99jobs e filtra
   jf filtrar                       aplica os filtros de novo (ex.: depois de mudar o perfil)
   jf link <endereço>               lê a página de uma vaga achada pela pessoa e filtra
+  jf triar                         prepara as vagas que o leitor-vagas (IA) ainda não leu, em lotes
+  jf nota                          soma a nota A a D das vagas lidas e grava vagas/perguntas.md
+  jf responder "<requisito>" sim|nao [detalhes]
+                                   grava a resposta da pessoa (respostas.md e requisitos.yml)
   jf buscar --teste "cargo" --saida <pasta>
                                    busca de teste, sem pessoa ativa, gravando em <pasta>
 
@@ -42,6 +46,7 @@ from jobfinder.infra.navegador import NavegadorEducado, criar_sessao
 from jobfinder.infra.repositorio_pessoas import RepositorioPessoasArquivos
 from jobfinder.servicos import busca, filtro, pessoas, setup
 
+TAMANHO_DO_LOTE = 10  # vagas por chamada do leitor-vagas (seção 8.1 do plano)
 log = logging.getLogger("jobfinder")
 SAIDA_OK, SAIDA_ERRO, SAIDA_INESPERADA = 0, 1, 2
 
@@ -197,11 +202,13 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
         if not args.saida:
             raise EntradaInvalida("No modo de teste, informe a pasta: --saida <pasta>")
         perfil: dict[str, Any] = {}
+        respondidos: dict[str, Any] = {}
         pasta_vagas, termos = _pasta_de_teste(Path(args.saida), repo.raiz), [args.teste]
         log.info("Busca de TESTE (sem pessoa ativa) para '%s'. Saída: %s", args.teste, pasta_vagas)
     else:
         pessoa = pessoas.exigir_ativa(repo)
         perfil = pessoas.exigir_perfil(repo, pessoa)
+        respondidos = setup.ler_respondidos(repo, pessoa)
         termos = cargos_desejados(perfil)
         if not termos:
             raise EntradaInvalida(
@@ -241,10 +248,21 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
             _completar_99jobs(armazem, NavegadorEducado(sessao), perfil)
     finally:
         sessao.close()
-    _mostrar_filtro(
-        filtro.filtrar(armazem, perfil, date.today(), datetime.now, carregar_municipios()), armazem
-    )
+    _mostrar_filtro(_rodar_filtro(armazem, perfil, respondidos), armazem)
     return SAIDA_OK
+
+
+def _rodar_filtro(
+    armazem: ArmazemVagasArquivos, perfil: dict[str, Any], respondidos: dict[str, Any]
+) -> filtro.ResultadoFiltro:
+    return filtro.filtrar(
+        armazem,
+        perfil,
+        date.today(),
+        datetime.now,
+        municipios=carregar_municipios(),
+        respondidos=respondidos,
+    )
 
 
 def _armazem(pasta_vagas: Path) -> ArmazemVagasArquivos:
@@ -282,9 +300,36 @@ def _mostrar_filtro(r: filtro.ResultadoFiltro, armazem: ArmazemVagasArquivos) ->
     )
     for motivo, quantas in r.motivos.most_common():
         log.info("    - %s: %d", motivo, quantas)
+    _mostrar_notas(r)
     log.info("\nLista de vagas (abre no Excel): %s", armazem.arquivo_da_lista)
     log.info("  %d vagas novas na lista nesta rodada.", r.novas_na_lista)
-    log.info("  A nota (A a D) entra quando o leitor-vagas e o 'jf.py nota' estiverem prontos.")
+
+
+def _mostrar_notas(r: filtro.ResultadoFiltro) -> None:
+    letras = r.letras()
+    descartadas_pela_leitura = sum(1 for n in r.notas if n.descarte)
+    if descartadas_pela_leitura:
+        log.info(
+            "  %d vagas descartadas pelo que a IA leu no texto (motivo em descartadas.csv)",
+            descartadas_pela_leitura,
+        )
+    if letras or r.perguntar():
+        log.info("\nNota (leitura da IA + regras fixas):")
+        log.info("  " + "   ".join(f"{letra}: {letras.get(letra, 0)}" for letra in "ABCD"))
+        if r.perguntar():
+            log.info(
+                "  %d vagas esperando resposta da pessoa (status 'perguntar'; veja perguntas.md)",
+                r.perguntar(),
+            )
+    if r.sem_leitura:
+        log.info("  %d vagas ainda sem leitura da IA: rode /triar (ou 'jf.py triar').", len(r.sem_leitura))
+    if r.sem_descricao:
+        log.info(
+            "  %d vagas sem descrição: não dá para a IA ler; abra o link (status 'verificar').",
+            r.sem_descricao,
+        )
+    for problema in r.problemas:
+        log.warning("  Avaliação ignorada (refazer com /triar): %s", problema)
 
 
 def _filtrar(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
@@ -292,9 +337,55 @@ def _filtrar(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     perfil = pessoas.exigir_perfil(repo, pessoa)
     log.info("Pessoa: %s", pessoa.nome)
     armazem = _armazem(pessoa.pasta / "vagas")
-    _mostrar_filtro(
-        filtro.filtrar(armazem, perfil, date.today(), datetime.now, carregar_municipios()), armazem
+    _mostrar_filtro(_rodar_filtro(armazem, perfil, setup.ler_respondidos(repo, pessoa)), armazem)
+    return SAIDA_OK
+
+
+def _triar(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    perfil = pessoas.exigir_perfil(repo, pessoa)
+    log.info("Pessoa: %s", pessoa.nome)
+    armazem = _armazem(pessoa.pasta / "vagas")
+    resultado = _rodar_filtro(armazem, perfil, setup.ler_respondidos(repo, pessoa))
+    nomes = filtro.preparar_leitura(armazem, resultado)
+    if not nomes:
+        log.info("Nenhuma vaga esperando leitura da IA. Para ver as notas: python jf.py nota")
+        return SAIDA_OK
+    log.info("%d vagas para o leitor-vagas (arquivos em vagas/avaliacao/entrada/):", len(nomes))
+    for i in range(0, len(nomes), TAMANHO_DO_LOTE):
+        lote = nomes[i : i + TAMANHO_DO_LOTE]
+        log.info("  lote %d: %s", i // TAMANHO_DO_LOTE + 1, " ".join(lote))
+    log.info("Depois da leitura: python jf.py nota")
+    return SAIDA_OK
+
+
+def _nota(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    perfil = pessoas.exigir_perfil(repo, pessoa)
+    log.info("Pessoa: %s", pessoa.nome)
+    armazem = _armazem(pessoa.pasta / "vagas")
+    resultado = _rodar_filtro(armazem, perfil, setup.ler_respondidos(repo, pessoa))
+    _mostrar_filtro(resultado, armazem)
+    if resultado.perguntar():
+        log.info("Perguntas para a pessoa: %s", armazem.pasta / "perguntas.md")
+    return SAIDA_OK
+
+
+def _responder(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    log.info("Pessoa: %s", pessoa.nome)
+    tem = {"sim": True, "s": True, "nao": False, "não": False, "n": False}.get(args.resposta.lower())
+    if tem is None:
+        raise EntradaInvalida("A resposta deve ser 'sim' ou 'nao'.")
+    setup.responder(
+        repo, pessoa, args.requisito, tem=tem, detalhes=" ".join(args.detalhes), hoje=date.today()
     )
+    log.info(
+        "Resposta gravada em entrada/respostas.md e entrada/requisitos.yml: %s = %s.",
+        args.requisito,
+        "sim" if tem else "não",
+    )
+    log.info("Para refazer as notas: python jf.py nota")
     return SAIDA_OK
 
 
@@ -314,7 +405,7 @@ def _link(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     log.info("Vaga lida: %s%s", vaga.titulo, f" ({vaga.empresa})" if vaga.empresa else "")
     if not organizada:
         log.warning("Atenção: a página não tinha os dados organizados da vaga; guardei o texto da página.")
-    resultado = filtro.filtrar(armazem, perfil, date.today(), datetime.now, carregar_municipios())
+    resultado = _rodar_filtro(armazem, perfil, setup.ler_respondidos(repo, pessoa))
     situacao = next((a for a in resultado.avaliacoes if a.vaga.link == vaga.link), None)
     if situacao is None:
         log.info("Resultado: é a mesma vaga de outra que já estava na lista (veja descartadas.csv).")
@@ -359,6 +450,12 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument("--saida", help="pasta de saída da busca de teste")
     comando("filtrar", _filtrar, "aplica de novo os filtros às vagas guardadas")
     comando("link", _link, "lê a página de uma vaga achada pela pessoa").add_argument("endereco")
+    comando("triar", _triar, "prepara as vagas que o leitor-vagas (IA) ainda não leu")
+    comando("nota", _nota, "soma a nota A a D das vagas lidas e agrupa as perguntas")
+    r = comando("responder", _responder, "grava a resposta da pessoa sobre um requisito")
+    r.add_argument("requisito")
+    r.add_argument("resposta", help="sim ou nao")
+    r.add_argument("detalhes", nargs="*", help="onde e quando aprendeu ou usou")
     return p
 
 

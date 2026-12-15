@@ -4,6 +4,9 @@
 - bruto/controle.json: última rodada, bloqueios e fontes desligadas;
 - bruto/detalhes.json: o que foi lido da página de cada vaga (ex.: descrição das vagas da 99jobs);
 - candidatas.json: vagas que passaram nos filtros, para o leitor-vagas (IA);
+- avaliacao/entrada/<vaga>.md: o texto de cada vaga para o leitor-vagas (gravado por `jf.py triar`);
+- avaliacao/<vaga>.json: o que o leitor-vagas leu de cada vaga (gravado pela IA, conferido pelo script);
+- perguntas.md: requisitos incertos agrupados, para o agente principal perguntar;
 - vagas.csv: lista de vagas, abre no Excel (separador ";", UTF-8 com BOM);
 - descartadas.csv: vagas descartadas e o motivo.
 """
@@ -102,6 +105,32 @@ class ArmazemVagasArquivos:
             self.pasta / "candidatas.json",
             {"gerado_em": quando.isoformat(timespec="seconds"), "vagas": list(vagas)},
         )
+
+    @property
+    def pasta_de_avaliacao(self) -> Path:
+        return self.pasta / "avaliacao"
+
+    def ler_avaliacoes(self) -> dict[str, Any]:
+        """Avaliações gravadas pela IA, por nome de arquivo (sem .json). JSON quebrado vira None."""
+        avaliacoes: dict[str, Any] = {}
+        for arquivo in sorted(self.pasta_de_avaliacao.glob("*.json")):
+            try:
+                avaliacoes[arquivo.stem] = ler_json(arquivo)
+            except (ValueError, UnicodeDecodeError):
+                avaliacoes[arquivo.stem] = None
+        return avaliacoes
+
+    def gravar_para_leitura(self, textos: Mapping[str, str]) -> None:
+        """Grava avaliacao/entrada/<nome>.md e apaga as entradas que não estão mais pendentes."""
+        entrada = self.pasta_de_avaliacao / "entrada"
+        for antigo in entrada.glob("*.md"):
+            if antigo.stem not in textos:
+                antigo.unlink()
+        for nome, texto in textos.items():
+            gravar_texto_atomico(entrada / f"{nome}.md", texto)
+
+    def gravar_perguntas(self, texto: str) -> None:
+        gravar_texto_atomico(self.pasta / "perguntas.md", texto)
 
     def gravar_descartadas(self, linhas: Sequence[dict[str, str]]) -> None:
         caminho = self.pasta / "descartadas.csv"

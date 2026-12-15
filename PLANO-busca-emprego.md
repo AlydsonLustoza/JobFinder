@@ -14,14 +14,14 @@ O sistema atende várias pessoas, cada uma com a própria escolaridade, os próp
 |---|---|---|
 | 1. Base | **concluída.** `jf.py` `novo`, `lista`, `usar`, `ativa`, `curriculo` (DOCX, PDF, MD, TXT), `formulario`, `preferencias`, `validar`, `resumo`; `/pessoa`, `/setup` e o agente perfilador (testado de verdade); teste com 2 pessoas fictícias de perfis diferentes | — |
 | 2. Busca | **concluída.** `jf.py buscar` (Gupy e 99jobs, histórico de 60 dias, descrição das vagas da 99jobs que passam nos filtros), `jf.py filtrar` (seção 9), `jf.py link` (link colado); `vagas.csv` com coluna Alertas, `descartadas.csv`, `candidatas.json`; conferência manual de 20 vagas (10 de cada pessoa fictícia) feita pelo usuário | — |
-| 3. Leitura e nota | — | agente leitor-vagas, `jf.py nota`, `/triar` |
+| 3. Leitura e nota | agente leitor-vagas (Sonnet), `jf.py triar`, `jf.py nota`, `jf.py responder`, `/triar`; regras da nota (seção 10) com testes | conferência manual das vagas A e B (meta: 80% certas, nenhum golpe) |
 | 4. Candidatura | — | `preparar`, redator, `conferir` (com LanguageTool), `docx`, revisor, `/apply` |
 | 5. Rotina | — | `pendentes`, `/interview`, `/followup`, busca diária agendada |
 | 6. Login | — | a decidir (seção 12) |
 
 **Código e ferramentas**
 - Pacote `src/jobfinder/` em camadas (domínio, serviços, infra), seguindo os padrões de código do `CLAUDE.md`.
-- Checagens: ruff e mypy (estrito) sem avisos; 261 testes com pytest, cobertura de 98%; bandit e pip-audit sem problemas.
+- Checagens: ruff e mypy (estrito) sem avisos; 311 testes com pytest, cobertura de 98%; bandit e pip-audit sem problemas.
 - Ambiente com `uv` (`.venv` e `uv.lock`). Java Temurin 21 e LanguageTool instalados (uso previsto na fase 4).
 - **Git e GitHub:** repositório privado `AlydsonLustoza/JobFinder`, branch `main`, primeiro commit enviado em 2026-12-15. O `pre-commit` roda as checagens antes de cada commit. A pasta `pessoas/` nunca vai para o git.
 
@@ -45,7 +45,26 @@ O sistema atende várias pessoas, cada uma com a própria escolaridade, os próp
 
 **Conferência da fase 2 (2026-12-15):** o usuário conferiu a amostra de 20 vagas (`vagas/conferencia-filtro.csv` de cada pessoa fictícia). Os erros apontados (empresa confidencial, cidade e UF, modalidade no texto, local só no título) foram corrigidos com regras do script, descritas acima e na seção 9.
 
-**Próximo passo sugerido:** fase 3: agente leitor-vagas (só para as vagas de `candidatas.json`) e `jf.py nota`.
+**Decisões da fase 3 (usuário, 2026-12-15)**
+- **Requisitos incertos:** todos (obrigatórios e desejáveis) deixam a vaga em "perguntar", sem nota, até a pessoa responder.
+- **Requisito obrigatório que a pessoa não tem:** só baixa a nota (pesa no item requisitos) e vira alerta; a vaga não é descartada.
+- **Modelo do leitor-vagas:** Sonnet.
+
+**Como a fase 3 ficou**
+- `jf.py triar` aplica os filtros e grava o texto de cada vaga ainda não lida em `vagas/avaliacao/entrada/<vaga>.md` (a descrição vai marcada como dado externo, para a IA não seguir instruções escritas na vaga); mostra lotes de 10.
+- O leitor-vagas grava `vagas/avaliacao/<vaga>.json`; o script confere o formato e ignora (com aviso) o que estiver errado.
+- `jf.py nota` (e também `filtrar`, `buscar` e `link`) junta a leitura da IA aos filtros, soma a nota, grava a letra e o status em `vagas.csv` e as perguntas em `vagas/perguntas.md`.
+- Exigências que só aparecem no texto (escolaridade, idioma, nível acima do perfil; contrato ou modalidade não aceitos) descartam pelo script; golpe sutil apontado pela IA vira alerta.
+- `jf.py responder "<requisito>" sim|nao "<detalhes>"` grava a resposta em `entrada/respostas.md` (vale como origem para o currículo) e em `entrada/requisitos.yml` (sim/não, lido pelo script e pelo leitor-vagas). A nota é refeita sem chamar a IA.
+- Achado nos testes: bolsa de estágio ("bolsa-auxílio de R$ ...") não contava como salário; corrigido.
+
+**Teste da fase 3 com as pessoas fictícias (2026-12-15, leitor-vagas no Sonnet)**
+- `teste-ficticio`: 1 vaga lida ("Assistente de Atendimento Societário"); a IA viu que a vaga exige faculdade em andamento e o script a descartou ("pede faculdade em andamento (a pessoa tem ensino médio completo)"). As outras 2 vagas boas não têm descrição e ficam "verificar".
+- `teste-universitaria`: 8 vagas lidas → as 8 em "perguntar", com 14 perguntas (ex.: Comunicação verbal e escrita, Atenção aos detalhes, Proatividade, Power BI, CRM, Protheus, comércio exterior). Sem as soft skills, seriam 3 A, 1 B e 4 "perguntar".
+- **Decisão do usuário (2026-12-15): as soft skills (proatividade, comunicação, atenção aos detalhes, vontade de aprender etc.) continuam como requisitos**: contam na nota e, se incertas, viram pergunta. Uma regra do script que as removia foi desfeita.
+- **Outros achados e correções:** o conflito de modalidade aparecia duas vezes (filtro e IA): agora aparece uma. A instrução sobre curso específico (ex.: "cursando Psicologia" para quem cursa Administração) foi esclarecida: é "não tem", com origem no currículo; ainda não foi testada de novo.
+
+**Próximo passo sugerido:** conferir as vagas A e B das pessoas fictícias; depois, fase 4 (candidatura).
 
 ## 1. Princípio: script primeiro, IA só onde for preciso
 
@@ -217,13 +236,15 @@ As regras ficam no próprio `CLAUDE.md`, para não haver duas versões. Resumo: 
 | `buscar [fonte]` | robôs da Gupy e da 99jobs (detalhes na seção 7.3), descrição das vagas da 99jobs e filtro |
 | `filtrar` | deduplica e aplica os filtros objetivos (seção 9) → `candidatas.json`, `descartadas.csv` e `vagas.csv` |
 | `link <endereço>` | lê a página de uma vaga achada pela pessoa (JSON-LD `JobPosting` ou o texto da página) e filtra |
+| `triar` | prepara as vagas que o leitor-vagas ainda não leu (`vagas/avaliacao/entrada/`), em lotes de 10 |
+| `nota` | junta a leitura da IA aos filtros, soma a nota (seção 10) e grava `vagas.csv` e `perguntas.md` |
+| `responder "<requisito>" sim\|nao [detalhes]` | grava a resposta da pessoa em `entrada/respostas.md` e `entrada/requisitos.yml` |
 
 ### 7.2 Novos
 
 | Comando | O que faz | Bibliotecas |
 |---|---|---|
 | `buscar`, `filtrar`, `link` | **prontos** (ver 7.1) | requests |
-| `nota` | lê as avaliações da IA, soma a nota (seção 10) e grava `vagas.csv` e `perguntas.md` | — |
 | `preparar <vaga>` | cria a pasta da candidatura e o `vaga.md` | — |
 | `conferir <vaga>` | checagens fixas do currículo e da mensagem (seção 8.2) → `conferencia.md` | python-docx |
 | `docx <vaga>` | converte `curriculo.md` em `curriculo.docx` usando o modelo | python-docx |
@@ -283,7 +304,7 @@ O arquivo é reescrito a cada rodada; as colunas Nota, Status e Observações, p
 | Agente | Função | Ferramentas | Modelo sugerido |
 |---|---|---|---|
 | perfilador | Lê o currículo, o perfil (formulário) e as respostas, aponta lacunas e contradições, grava `curriculo-base.md` e `entrada/habilidades.yml` (palavras-chave, requisitos que não tem, pendências). Nunca grava o `perfil.yml`: quem junta tudo é o `jf.py preferencias` | Read, Write, Glob | o mais capaz |
-| leitor-vagas | Lê só as vagas que passaram nos filtros objetivos. Para cada uma, grava `avaliacao/<vaga>.json` com: requisitos (tem / não tem / incerto), compatibilidade do cargo (0 a 30), clareza (0 a 10), empresa identificada (sim/não), modalidade ambígua (sim/não), sinais de golpe sutis | Read, Write | econômico ou intermediário |
+| leitor-vagas | **Pronto.** Lê só as vagas que passaram nos filtros objetivos. Para cada uma, grava `avaliacao/<vaga>.json` com: requisitos (tem / não tem / incerto, nome padronizado, obrigatório ou desejável), compatibilidade do cargo (0 a 30), clareza (0 a 10), empresa identificada (sim/não), exigências escritas no texto (escolaridade, idiomas, nível, contrato, modalidade) e sinais de golpe sutis | Read, Write | Sonnet (decisão de 2026-12-15) |
 | redator | Gera `curriculo.md` e `mensagem.md` para UMA vaga | Read, Write | o mais capaz |
 | revisor (opcional) | Só o que o script não pega: exagero de experiência, tom, coerência | Read | intermediário |
 
@@ -352,19 +373,19 @@ Calculada pelo **script** (`jf.py nota`), a partir das avaliações da IA:
 | Item | Pontos | Quem dá o valor |
 |---|---|---|
 | Cargo compatível | 30 | IA (0 a 30) |
-| Requisitos que a pessoa cumpre | 30 | script: proporção de requisitos "tem" × 30 |
+| Requisitos que a pessoa cumpre | 30 | script: proporção de requisitos "tem" × 30, com obrigatório valendo o dobro do desejável; sem requisitos = 30 |
 | Salário e benefícios | 15 | script, quando informado; sem informação = 7 |
 | Empresa identificada | 15 | script, a partir do campo da IA e da fonte |
 | Clareza da vaga | 10 | IA (0 a 10) |
 
-A = 80+, B = 65–79, C = 50–64, D = abaixo de 50. Só A e B seguem para a candidatura. Vaga com "verificar" nunca recebe A.
+A = 80+, B = 65–79, C = 50–64, D = abaixo de 50. Só A e B seguem para a candidatura. Vaga com "verificar" nunca recebe A (a nota fica limitada a B). Empresa com alerta de "não identificada" vale 0 no item empresa. Requisito obrigatório que a pessoa disse não ter só baixa a nota e vira alerta (decisão de 2026-12-15).
 
 ### 10.1 Requisitos incertos
 
 1. O leitor-vagas classifica cada requisito: **tem** (está no currículo base ou nas respostas), **não tem** (está em `requisitos_que_nao_tem`) ou **incerto** (não aparece em lugar nenhum). Usa nomes padronizados (ex.: "Excel avançado"), para o script conseguir agrupar.
-2. Se houver algum requisito incerto, o script dá o status "perguntar", não dá nota e grava em `vagas/perguntas.md` o requisito com as vagas que pedem ele.
+2. Se houver algum requisito incerto (obrigatório ou desejável, decisão de 2026-12-15), o script dá o status "perguntar", não dá nota e grava em `vagas/perguntas.md` o requisito com as vagas que pedem ele.
 3. O agente principal faz uma única pergunta por requisito. Exemplo: "3 vagas pedem Excel avançado (tabela dinâmica, PROCV). Você sabe usar? Onde aprendeu ou usou, e quando?"
-4. As respostas vão na hora para `entrada/respostas.md`, com a data e a rodada. A partir desse momento já valem como origem para o currículo (seção 8.2). O perfilador atualiza depois: o que a pessoa tem entra no currículo base; o que não tem entra em `requisitos_que_nao_tem`.
+4. As respostas vão na hora (`jf.py responder`) para `entrada/respostas.md`, com a data e a rodada, e o sim/não para `entrada/requisitos.yml`. A partir desse momento já valem como origem para o currículo (seção 8.2). O perfilador atualiza depois: o que a pessoa tem entra no currículo base; o que não tem entra em `requisitos_que_nao_tem`.
 5. O script reavalia só as vagas com status "perguntar" (sem chamar a IA de novo, porque os requisitos já foram extraídos).
 
 ## 11. Viabilidade
