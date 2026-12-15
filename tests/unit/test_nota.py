@@ -21,6 +21,7 @@ from jobfinder.dominio.nota import (
     texto_das_perguntas,
     texto_para_leitura,
 )
+from jobfinder.dominio.texto import separar_nivel
 from jobfinder.dominio.vaga import Vaga
 from jobfinder.servicos import filtro
 from tests.conftest import ArmazemEmMemoria
@@ -181,7 +182,7 @@ class TestNota:
 
     def test_empresa_nao_identificada(self) -> None:
         assert nota_de(dados_ia(empresa_identificada=False)).pontos.empresa == 0
-        oculta = Avaliacao(VAGA, alertas=("empresa não identificada ('Confidencial'): confira",))
+        oculta = Avaliacao(VAGA, alertas=("empresa não identificada ('Não informada'): confira",))
         nota = nota_de(dados_ia(), filtro_av=oculta)
         assert nota.pontos.empresa == 0 and nota.status == "verificar"
 
@@ -341,3 +342,42 @@ def test_conflito_ja_apontado_pelo_filtro_nao_repete() -> None:
     do_filtro = Avaliacao(VAGA, alertas=("o campo diz presencial, mas o texto fala em hibrido: confira",))
     nota = nota_de(dados_ia(exige={"modalidade": "hibrido"}), filtro_av=do_filtro)
     assert [a for a in nota.alertas if "hibrido" in a] == list(do_filtro.alertas)
+
+
+@pytest.mark.parametrize(
+    ("nome", "esperado"),
+    [
+        ("Conhecimento em Excel intermediário", ("excel", 2)),
+        ("Excel - nível básico", ("excel", 1)),
+        ("Noções de Power BI", ("power bi", 1)),
+        ("Inglês fluente", ("ingles", 4)),
+        ("Pacote Office", ("pacote office", None)),
+    ],
+)
+def test_separar_nivel(nome: str, esperado: tuple[str, int | None]) -> None:
+    assert separar_nivel(nome) == esperado
+
+
+@pytest.mark.parametrize(
+    ("requisito", "situacao"),
+    [
+        ("Excel básico", "tem"),  # a pessoa tem intermediário: nível maior atende
+        ("Conhecimento em Excel", "tem"),  # sem nível: qualquer nível atende
+        ("Excel médio", "tem"),  # médio = intermediário
+        ("Excel avançado", "incerto"),  # nível acima do que a pessoa tem: continua a leitura da IA
+        ("Power BI básico", "incerto"),
+        ("Inglês avançado", "nao_tem"),  # disse não ter intermediário: também não tem avançado
+        ("Inglês básico", "incerto"),
+        ("SAP", "nao_tem"),  # disse não ter SAP (sem nível): não tem nenhum nível
+        ("SAP intermediário", "nao_tem"),
+    ],
+)
+def test_saberes_comparam_nivel(requisito: str, situacao: str) -> None:
+    saberes = saberes_de(
+        {
+            "palavras_chave": ["Excel intermediário"],
+            "requisitos_que_nao_tem": ["Inglês intermediário", "SAP"],
+        },
+        {},
+    )
+    assert saberes.situacao(Requisito(requisito, True, "incerto")) == situacao

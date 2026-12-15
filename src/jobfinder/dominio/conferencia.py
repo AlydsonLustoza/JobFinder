@@ -1,0 +1,266 @@
+"""Checagens fixas do currículo e da mensagem de uma candidatura (seção 8.2 do plano) e o conferencia.md.
+
+Reprovam o texto: algo que a pessoa disse não ter; mensagem sem a empresa ou sem o
+cargo; falta a palavra-chave principal da vaga (que a pessoa tem); erro de português.
+Dado sem origem não reprova nem é tratado como mentira: vira pergunta ("confirmar").
+"""
+
+import hashlib
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Literal
+
+from jobfinder.dominio.candidatura import DadosDaCandidatura, empresa_tem_nome
+from jobfinder.dominio.curriculo_md import ler_markdown
+from jobfinder.dominio.origem import Achado, Origens, Vocabulario, conferir_origem
+from jobfinder.dominio.texto import normalizar, separar_nivel
+
+SituacaoConferencia = Literal["aprovado", "confirmar", "reprovado", "incompleto"]
+PALAVRAS_DA_MENSAGEM = 200
+SECOES_COM_DADOS_DA_VAGA = ("Objetivo",)  # no currículo, só aqui podem aparecer a empresa e o cargo da vaga
+# Regras do LanguageTool que não fazem sentido em currículo (listas sem ponto final, espaços de leiaute,
+# "São Paulo - SP" no contato).
+REGRAS_IGNORADAS = frozenset({"WHITESPACE_RULE", "PUNCTUATION_PARAGRAPH_END", "DOUBLE_PUNCTUATION"})
+PREFIXOS_IGNORADOS = ("SEPARADORES_DE_ESTADOS_BRASILEIROS",)
+CATEGORIA_ORTOGRAFIA = "TYPOS"
+# Só estas categorias são erro de português (reprovam). As outras (estilo, repetição...) viram aviso.
+CATEGORIAS_DE_ERRO = frozenset(
+    {"TYPOS", "GRAMMAR", "PUNCTUATION", "TYPOGRAPHY", "CONFUSED_WORDS", "CASING", "SEMANTICS"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ProblemaPortugues:
+    regra: str
+    categoria: str
+    mensagem: str
+    trecho: str  # o pedaço do texto com o problema
+    sugestoes: tuple[str, ...] = ()
+    onde: str = ""  # "currículo" ou "mensagem"
+
+
+@dataclass(slots=True)
+class Conferencia:
+    dados: DadosDaCandidatura
+    achados: list[Achado]
+    tem_nome: bool  # o currículo começa com "# Nome"
+    empresa_na_mensagem: bool | None  # None: a vaga não diz o nome da empresa
+    cargo_na_mensagem: bool
+    tem_principal: bool
+    faltam_outras: tuple[str, ...]
+    palavras_da_mensagem: int
+    portugues: list[ProblemaPortugues] = field(default_factory=list)  # erros (reprovam)
+    sugestoes: list[ProblemaPortugues] = field(default_factory=list)  # estilo (só aviso)
+    portugues_erro: str = ""  # vazio = o corretor rodou
+    assinatura: str = ""
+
+    def do_tipo(self, tipo: str) -> list[Achado]:
+        return [a for a in self.achados if a.tipo == tipo]
+
+    @property
+    def reprovacoes(self) -> list[str]:
+        motivos = [
+            f'"{a.item}" ({a.onde}): a pessoa disse que não tem. Tire do texto. Linha: {a.linha}'
+            for a in self.do_tipo("negado")
+        ]
+        if not self.tem_nome:
+            motivos.append('o currículo precisa começar com o nome da pessoa ("# Nome")')
+        if self.empresa_na_mensagem is False:
+            motivos.append(f'a mensagem não cita a empresa: "{self.dados.vaga.empresa}"')
+        if not self.cargo_na_mensagem:
+            motivos.append(f'a mensagem não cita o cargo com estas palavras: "{self.dados.cargo_curto}"')
+        if self.dados.palavra_principal and not self.tem_principal:
+            motivos.append(
+                f'falta a palavra-chave principal da vaga no currículo: "{self.dados.palavra_principal}" '
+                "(a pessoa tem; cite com estas palavras, com o nível real da pessoa)"
+            )
+        motivos += [f"português {_problema(p)}" for p in self.portugues]
+        return motivos
+
+    @property
+    def situacao(self) -> SituacaoConferencia:
+        if self.reprovacoes:
+            return "reprovado"
+        if self.do_tipo("confirmar"):
+            return "confirmar"
+        if self.portugues_erro:
+            return "incompleto"
+        return "aprovado"
+
+
+def _problema(p: ProblemaPortugues) -> str:
+    sugestao = f" Sugestão: {', '.join(p.sugestoes)}." if p.sugestoes else ""
+    return f'({p.onde}): {p.mensagem} Trecho: "{p.trecho}"{sugestao}'
+
+
+def assinatura(curriculo: str, mensagem: str) -> str:
+    """Impressão digital dos dois textos: o `jf.py docx` avisa se mudaram depois da conferência."""
+    return hashlib.sha256(f"{curriculo}\x00{mensagem}".encode()).hexdigest()[:16]
+
+
+def _contem(texto: str, frase: str) -> bool:
+    alvo = normalizar(frase)
+    return bool(alvo) and re.search(rf"(?<!\w){re.escape(alvo)}(?!\w)", normalizar(texto)) is not None
+
+
+# Palavras de nível e de ligação: "Excel básico" está citado se o currículo diz "Excel intermediário".
+def _cita_palavra_chave(texto: str, frase: str) -> bool:
+    """A frase inteira aparece, ou todas as palavras dela sem contar nível e ligação."""
+    if _contem(texto, frase):
+        return True
+    nucleo = separar_nivel(frase)[0].split()
+    return bool(nucleo) and all(_contem(texto, p) for p in nucleo)
+
+
+def _conhecida(palavra: str, vocabularios: Sequence[Vocabulario]) -> bool:
+    return any(v.tem_palavra(palavra) for v in vocabularios)
+
+
+def filtrar_portugues(
+    problemas: Iterable[ProblemaPortugues], vocabularios: Sequence[Vocabulario]
+) -> list[ProblemaPortugues]:
+    """Tira os falsos problemas: regras que não servem para currículo e "erros de ortografia" em
+    nomes que vêm das origens (ex.: nome de empresa, sigla de ferramenta)."""
+    saida: list[ProblemaPortugues] = []
+    for p in problemas:
+        if p.regra in REGRAS_IGNORADAS or p.regra.startswith(PREFIXOS_IGNORADOS):
+            continue
+        palavras = re.findall(r"[^\W\d_]+", p.trecho)
+        if (
+            p.categoria == CATEGORIA_ORTOGRAFIA
+            and palavras
+            and all(_conhecida(w, vocabularios) for w in palavras)
+        ):
+            continue
+        saida.append(p)
+    return saida
+
+
+def conferir_textos(
+    dados: DadosDaCandidatura,
+    curriculo: str,
+    mensagem: str,
+    origens: Origens,
+    *,
+    portugues: Sequence[ProblemaPortugues] | None,
+    portugues_erro: str = "",
+) -> Conferencia:
+    """Todas as checagens fixas. ``portugues`` = o que o corretor achou (None se não rodou)."""
+    v = dados.vaga
+    origens = replace(origens, negados=tuple(dict.fromkeys([*origens.negados, *dados.nao_tem])))
+    da_vaga = Vocabulario.de_texto(f"{v.empresa} {v.titulo} {v.cidade} {v.estado}")
+    vaga_completa = Vocabulario.de_texto(f"{v.empresa} {v.titulo} {v.cidade} {v.estado}\n{v.descricao}")
+    achados = conferir_origem(
+        curriculo,
+        "currículo",
+        origens,
+        extras=da_vaga,
+        secoes_com_extras=SECOES_COM_DADOS_DA_VAGA,
+        incertos=dados.incertos,
+    ).achados
+    achados += conferir_origem(
+        mensagem, "mensagem", origens, extras=vaga_completa, incertos=dados.incertos
+    ).achados
+    blocos = ler_markdown(curriculo)
+    vocabularios = [origens.base, vaga_completa, *(b.vocabulario for b in origens.respostas)]
+    relevantes = filtrar_portugues(portugues or [], vocabularios)
+    return Conferencia(
+        dados=dados,
+        achados=achados,
+        tem_nome=bool(blocos) and blocos[0].tipo == "nome",
+        empresa_na_mensagem=_contem(mensagem, v.empresa) if empresa_tem_nome(v.empresa) else None,
+        cargo_na_mensagem=_contem(mensagem, dados.cargo_curto),
+        tem_principal=_cita_palavra_chave(curriculo, dados.palavra_principal),
+        faltam_outras=tuple(p for p in dados.outras_palavras if not _cita_palavra_chave(curriculo, p)),
+        palavras_da_mensagem=len(mensagem.split()),
+        portugues=[p for p in relevantes if p.categoria in CATEGORIAS_DE_ERRO],
+        sugestoes=[p for p in relevantes if p.categoria not in CATEGORIAS_DE_ERRO],
+        portugues_erro=portugues_erro,
+        assinatura=assinatura(curriculo, mensagem),
+    )
+
+
+# ---- conferencia.md ------------------------------------------------------------------------------------
+
+_SITUACAO_TEXTO: dict[SituacaoConferencia, str] = {
+    "aprovado": "APROVADO: pode gerar o DOCX (python jf.py docx)",
+    "confirmar": "CONFIRMAR: há dados sem origem; pergunte à pessoa antes de seguir",
+    "reprovado": "REPROVADO: o redator precisa corrigir o texto (veja abaixo)",
+    "incompleto": "INCOMPLETO: o resto passou, mas a correção de português não rodou",
+}
+_MARCA_SITUACAO = re.compile(r"^- situação: \*\*(\w+)\*\*", re.MULTILINE)
+_MARCA_ASSINATURA = re.compile(r"<!-- assinatura: ([0-9a-f]+) -->")
+
+
+def texto_da_conferencia(c: Conferencia, data: str) -> str:
+    d = c.dados
+    empresa = d.vaga.empresa or "empresa não informada"
+    linhas = [
+        f"# Conferência: {d.vaga.titulo} ({empresa})",
+        "",
+        "Gerado por `python jf.py conferir`. Regras fixas, sem IA (seção 8.2 do plano).",
+        "",
+        f"- situação: **{c.situacao}** ({_SITUACAO_TEXTO[c.situacao]})",
+        f"- data: {data}",
+        f"- vaga: {d.codigo}",
+        "",
+    ]
+    if c.reprovacoes:
+        linhas += ["## O que precisa mudar (reprova o texto)", "", *(f"- {m}" for m in c.reprovacoes), ""]
+    confirmar = c.do_tipo("confirmar")
+    if confirmar:
+        linhas += [
+            "## Confirmar com a pessoa (dado sem origem no currículo base nem nas respostas)",
+            "",
+            "Não é mentira: a pessoa pode ter esquecido de contar. Pergunte se está certo, onde e quando.",
+            "Grave a resposta com: "
+            f'`python jf.py confirmar "<dado>" sim|nao "<detalhes>" --vaga {d.codigo}`.',
+            "Confirmado, o dado fica; não confirmado, sai do texto.",
+            "",
+            *(f'- "{a.item}" ({a.onde}). Linha: {a.linha}' for a in confirmar),
+            "",
+        ]
+    avisos = [
+        f'"{a.item}" ({a.onde}) veio das respostas ({a.rodada}), ainda fora do currículo base.'
+        for a in c.do_tipo("so_respostas")
+    ]
+    if c.faltam_outras:
+        avisos.append("palavras-chave da vaga que a pessoa tem e não aparecem: " + ", ".join(c.faltam_outras))
+    if c.empresa_na_mensagem is None:
+        avisos.append("a vaga não diz o nome da empresa: confira quem contrata antes de enviar")
+    if c.palavras_da_mensagem > PALAVRAS_DA_MENSAGEM:
+        avisos.append(
+            f"a mensagem tem {c.palavras_da_mensagem} palavras: o ideal é até {PALAVRAS_DA_MENSAGEM}"
+        )
+    avisos += [f"sugestão de estilo {_problema(p)}" for p in c.sugestoes]
+    if c.portugues_erro:
+        avisos.append(f"a correção de português não rodou: {c.portugues_erro}")
+    if avisos:
+        linhas += ["## Avisos (não reprovam)", "", *(f"- {a}" for a in avisos), ""]
+    linhas += [
+        "## Resumo das checagens",
+        "",
+        f"- trava contra invenção: {len(confirmar)} para confirmar, {len(c.do_tipo('negado'))} negados",
+        f"- empresa na mensagem: {_sim_nao(c.empresa_na_mensagem)}; cargo na mensagem: "
+        f"{_sim_nao(c.cargo_na_mensagem)}",
+        f"- palavra-chave principal: {d.palavra_principal or '(a vaga não tem)'}"
+        + (f" ({_sim_nao(c.tem_principal)})" if d.palavra_principal else ""),
+        "- português (LanguageTool local): "
+        + ("não rodou" if c.portugues_erro else f"{len(c.portugues)} problema(s)"),
+        "",
+        f"<!-- assinatura: {c.assinatura} -->",
+        "",
+    ]
+    return "\n".join(linhas)
+
+
+def _sim_nao(valor: bool | None) -> str:
+    return "não se aplica" if valor is None else ("sim" if valor else "NÃO")
+
+
+def ler_conferencia(texto: str) -> tuple[str, str]:
+    """(situação, assinatura) gravadas no conferencia.md; ("", "") se não achar."""
+    situacao = _MARCA_SITUACAO.search(texto)
+    marca = _MARCA_ASSINATURA.search(texto)
+    return (situacao.group(1) if situacao else "", marca.group(1) if marca else "")

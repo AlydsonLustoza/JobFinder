@@ -49,3 +49,27 @@ def gerar_id(nome: str) -> str:
 def formatar_reais(valor: float) -> str:
     """2500 -> 'R$ 2.500,00'."""
     return "R$ " + format(valor, ",.2f").replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+# Níveis de conhecimento, do menor para o maior (decisão do usuário em 2026-12-15: quem tem um nível
+# atende a qualquer pedido de nível igual ou menor; ex.: "Excel intermediário" atende "Excel básico").
+_NIVEIS_TEXTO = (
+    "basico basica nocoes nocao iniciante elementar",
+    "intermediario intermediaria medio media razoavel",
+    "avancado avancada",
+    "fluente especialista expert nativo",
+)
+NIVEIS_DE_CONHECIMENTO: dict[str, int] = {
+    palavra: nivel for nivel, palavras in enumerate(_NIVEIS_TEXTO, 1) for palavra in palavras.split()
+}
+# Palavras que não mudam o assunto ("Conhecimento em Excel" = "Excel").
+_LIGACAO_TEXTO = "conhecimento conhecimentos em de do da dos das no na com nivel"
+_LIGACAO = frozenset(_LIGACAO_TEXTO.split())
+
+
+def separar_nivel(nome: str) -> tuple[str, int | None]:
+    """("Conhecimento em Excel intermediário") -> ("excel", 2). Sem nível escrito: None."""
+    palavras = normalizar(nome.replace("-", " ").replace("/", " ")).split()
+    nivel = next((NIVEIS_DE_CONHECIMENTO[p] for p in palavras if p in NIVEIS_DE_CONHECIMENTO), None)
+    nucleo = " ".join(p for p in palavras if p not in NIVEIS_DE_CONHECIMENTO and p not in _LIGACAO)
+    return nucleo, nivel

@@ -8,21 +8,21 @@ O sistema atende várias pessoas, cada uma com a própria escolaridade, os próp
 
 ## 0. Situação atual (atualizada em 2026-12-15)
 
-**Fases 1 (Base) e 2 (Busca) concluídas em 2026-12-15. Próxima: fase 3 (leitura e nota).**
+**Fases 1 (Base) e 2 (Busca) concluídas em 2026-12-15. Fases 3 (leitura e nota) e 4 (candidatura) implementadas em 2026-12-15, faltando as conferências manuais.**
 
 | Fase | Pronto | Falta |
 |---|---|---|
 | 1. Base | **concluída.** `jf.py` `novo`, `lista`, `usar`, `ativa`, `curriculo` (DOCX, PDF, MD, TXT), `formulario`, `preferencias`, `validar`, `resumo`; `/pessoa`, `/setup` e o agente perfilador (testado de verdade); teste com 2 pessoas fictícias de perfis diferentes | — |
 | 2. Busca | **concluída.** `jf.py buscar` (Gupy e 99jobs, histórico de 60 dias, descrição das vagas da 99jobs que passam nos filtros), `jf.py filtrar` (seção 9), `jf.py link` (link colado); `vagas.csv` com coluna Alertas, `descartadas.csv`, `candidatas.json`; conferência manual de 20 vagas (10 de cada pessoa fictícia) feita pelo usuário | — |
 | 3. Leitura e nota | agente leitor-vagas (Sonnet), `jf.py triar`, `jf.py nota`, `jf.py responder`, `/triar`; regras da nota (seção 10) com testes | conferência manual das vagas A e B (meta: 80% certas, nenhum golpe) |
-| 4. Candidatura | — | `preparar`, redator, `conferir` (com LanguageTool), `docx`, revisor, `/apply` |
+| 4. Candidatura | `jf.py preparar`, `conferir` (trava contra invenção + LanguageTool local), `confirmar`, `docx`; agentes redator (Opus) e revisor (Sonnet, opcional); `/apply`; teste dos scripts com uma vaga da pessoa fictícia | teste do redator e do revisor de verdade (`/apply`) com 2 vagas A ou B; conferência manual dos 10 primeiros currículos |
 | 5. Rotina | — | `pendentes`, `/interview`, `/followup`, busca diária agendada |
 | 6. Login | — | a decidir (seção 12) |
 
 **Código e ferramentas**
 - Pacote `src/jobfinder/` em camadas (domínio, serviços, infra), seguindo os padrões de código do `CLAUDE.md`.
-- Checagens: ruff e mypy (estrito) sem avisos; 311 testes com pytest, cobertura de 98%; bandit e pip-audit sem problemas.
-- Ambiente com `uv` (`.venv` e `uv.lock`). Java Temurin 21 e LanguageTool instalados (uso previsto na fase 4).
+- Checagens: ruff e mypy (estrito) sem avisos; 377 testes com pytest, cobertura de 98%; bandit e pip-audit sem problemas.
+- Ambiente com `uv` (`.venv` e `uv.lock`). Java Temurin 21 e LanguageTool 6.8 instalados; o pacote `language-tool-python` entrou nas dependências na fase 4.
 - **Git e GitHub:** repositório privado `AlydsonLustoza/JobFinder`, branch `main`, primeiro commit enviado em 2026-12-15. O `pre-commit` roda as checagens antes de cada commit. A pasta `pessoas/` nunca vai para o git.
 
 **Pessoas (todas fictícias, só para teste):**
@@ -64,7 +64,33 @@ O sistema atende várias pessoas, cada uma com a própria escolaridade, os próp
 - **Decisão do usuário (2026-12-15): as soft skills (proatividade, comunicação, atenção aos detalhes, vontade de aprender etc.) continuam como requisitos**: contam na nota e, se incertas, viram pergunta. Uma regra do script que as removia foi desfeita.
 - **Outros achados e correções:** o conflito de modalidade aparecia duas vezes (filtro e IA): agora aparece uma. A instrução sobre curso específico (ex.: "cursando Psicologia" para quem cursa Administração) foi esclarecida: é "não tem", com origem no currículo; ainda não foi testada de novo.
 
-**Próximo passo sugerido:** conferir as vagas A e B das pessoas fictícias; depois, fase 4 (candidatura).
+**Como a fase 4 ficou (2026-12-15)**
+- `jf.py preparar` (sem nada) mostra as vagas A e B com o código de cada uma; `jf.py preparar <código>` (ou `--ab`) cria `candidaturas/<empresa>-<cargo>-<código>/` com `vaga.md` (para o redator; descrição marcada como dado externo) e `vaga.json` (para os scripts: empresa, cargo curto, palavras-chave, requisitos). Vaga sem nota A ou B só com `--forcar`. Preparar de novo nunca apaga o que o redator escreveu.
+- Palavra-chave principal = o primeiro requisito obrigatório que a pessoa tem (ou o primeiro desejável). O currículo precisa citá-la; palavras de nível não contam ("Excel básico" está citado em "Excel intermediário", porque o nível é sempre o da pessoa).
+- `jf.py conferir <código>` grava `conferencia.md` com a situação: **aprovado**, **confirmar** (dado sem origem: pergunta à pessoa), **reprovado** ou **incompleto** (o corretor não rodou). Reprovam: algo que a pessoa disse não ter; mensagem sem a empresa ou sem o cargo; falta a palavra-chave principal; erro de português (ortografia, gramática, pontuação). Sugestões de estilo do LanguageTool só avisam.
+- **Trava contra invenção:** confere números e datas, e-mails e sites, e palavras com cara de nome (maiúscula ou sigla) contra o currículo base, as respostas e o formulário (contato, escolaridade, idiomas). Aceita variações da mesma palavra ("organizei" e "organização"); palavras vizinhas sem origem viram um dado só ("Power BI"). Respostas "não" (`- X: não.`) e `requisitos_que_nao_tem` não valem como origem: reprovam se aparecerem. Requisito incerto da vaga que aparece no texto vira pergunta. Empresa e cargo da vaga só são aceitos na seção "Objetivo" do currículo e na mensagem.
+- `jf.py confirmar "<dado>" sim|nao "<detalhes>" --vaga <código>` grava a resposta em `respostas.md` (rodada "confirmação de dado do currículo"). Sim: o dado passa a ter origem. Não: o dado reprova até sair do texto.
+- `jf.py docx <código>` gera `curriculo.docx` (A4, Times New Roman, margens de 1,5 cm) a partir do `curriculo.md`. Avisa, sem impedir, se o texto não foi aprovado ou mudou depois da conferência (a conferência guarda uma assinatura dos dois textos).
+- **Decisões do usuário (2026-12-15), depois da primeira versão:** o currículo **não tem limite de páginas** (a checagem de 1 página e a estimativa de tamanho saíram); a fonte padrão do DOCX é **Times New Roman** (corpo 11, títulos 13, nome 16); **nível igual ou maior atende ao pedido**: os níveis são básico/noções < intermediário/médio < avançado < fluente/especialista, e quem tem um nível tem o requisito em qualquer nível igual ou menor ("Excel intermediário" atende "Excel básico" e "Conhecimento em Excel"); quem disse não ter um nível também não tem os acima dele. A regra vale no script (`Saberes`, em `dominio/nota.py`), na instrução do leitor-vagas e na palavra-chave da conferência.
+- **LanguageTool:** só local (`pt-BR`), nunca o serviço online; se o Java não estiver no PATH, usa o `JAVA_HOME`; não baixa nada durante a conferência. "Erros de ortografia" em nomes que existem nas origens (ex.: PROCV, nomes de empresas) são ignorados.
+- Agentes: **redator** (Opus; Read e Write; só `curriculo.md` e `mensagem.md`; rodada 2 corrige só o que o `conferencia.md` aponta) e **revisor** (Sonnet; só Read; aponta exagero e mudança de sentido; o agente principal grava `revisao.md`). `/apply` junta tudo: escolha das vagas, preparar, redator (até 5 ao mesmo tempo), conferir, confirmações, rodada 2 (máximo de 2 rodadas), revisor opcional, DOCX.
+
+**Teste da fase 4 (2026-12-15, só os scripts):** as duas pessoas fictícias ainda não têm vagas A ou B (todas esperam respostas da fase 3), então o teste usou `--forcar` numa vaga "perguntar" da `teste-universitaria` (Estágio em administração, Grupo Yamaha Brasil). O texto do redator foi escrito à mão seguindo as regras do agente (o agente novo só fica disponível numa nova sessão do Claude Code). Resultado: currículo fiel ao currículo base → nenhum falso alarme na trava, aprovado; com dados inventados → pegou a empresa inventada, o Power BI (requisito incerto), "rotinas de RH" (que a pessoa disse não ter) e um erro de concordância na mensagem. O DOCX abriu certo no Word.
+- **Limites conhecidos da trava:** confere se cada data e nome existe nas origens, não o contexto (um ano que existe no currículo base, usado num lugar errado, passa); palavras comuns em minúsculas (ex.: um cargo inventado com palavras que já existem no currículo) também passam. Isso fica para o revisor (IA) e para a conferência manual.
+- **Ainda não feito:** a conferência do próprio `curriculo-base.md` gerado pelo perfilador contra o currículo original (seção 8.2) pode reaproveitar a mesma trava; fica para a fase 5 ou antes, se o usuário quiser.
+
+**Teste completo das fases 3 e 4 (2026-12-15, com os agentes de IA), pedido pelo usuário:**
+- **teste-universitaria:** 14 perguntas da fase 3 respondidas pelo agente principal no lugar da pessoa (respostas fictícias, marcadas assim no `respostas.md`). A nota passou de 0 A/B para 3 A e 4 B. A pedido do usuário, **todas** as vagas A e B viraram candidatura (`preparar --ab`): 7 (Rede Decisão, Geração D - Dexco, 3 da MLR Advogados, Grupo Yamaha Brasil, e um estágio em RH de empresa "Confidencial").
+- **teste-ficticio:** a busca não trouxe vaga de Recife (a Gupy traz vagas do país todo; 100 saíram pela cidade). Uma busca de teste "atendente recife" (fora de `pessoas/`) achou vagas, e 5 links foram colados pelo `jf.py link`: 2 descartadas (comissão; publicada há mais de 30 dias), 3 lidas pelo leitor-vagas; 8 perguntas respondidas → 3 B. Candidaturas: as 3 (Localiza&Co, San Paolo Gelato, McDonald's).
+- **Redator (até 5 ao mesmo tempo, 10 candidaturas):** nenhum dado inventado; deixou de fora o que a pessoa disse não ter (rotinas de RH, CNH, PowerPoint, preparo de alimentos) e usou as respostas novas.
+- **Achados corrigidos no caminho:** (1) a trava tratava palavra comum no começo da frase como dado sem origem ("Essas", "Assumiu"): pronomes entraram na lista de palavras comuns, e verbo no começo da frase (seguido de palavra minúscula) deixou de contar como nome; ferramentas e empresas no começo da linha continuam conferidas; (2) o cargo vinha em caixa alta do título ("ATENDENTE") para a mensagem: agora vira escrita normal, com siglas mantidas ("Auxiliar de RH"); (3) o redator, na rodada 2, passou a ler também o `revisao.md`.
+- **Resultado:** `conferir` aprovou 9 de 10 de primeira (depois da correção 1); a da vaga "Confidencial" foi reprovada por pontuação na despedida ("Obrigada pela atenção." antes da assinatura) → rodada 2 do redator corrigiu, aprovada. O revisor aprovou 9 e pediu correção na mensagem da Dexco (genérica, sem ligar a experiência à vaga de RH) → rodada 2 do redator só com o parecer do revisor, aprovada. As 10 têm `curriculo.docx` (Times New Roman).
+- **Observado:** o redator usou o nível real da pessoa ("Excel intermediário" onde a vaga pedia "Excel básico"), e o `conferir` aceitou pela regra de nível; na vaga "Confidencial" a mensagem diz "a empresa" e o `conferir` avisa para a pessoa descobrir quem contrata.
+- **Não exercitado com dado real:** o caminho "confirmar" (`jf.py confirmar`) com um dado sem origem verdadeiro, porque o redator não inventou nada; já estava coberto pelos testes automáticos e pelo teste com dados inventados acima.
+
+**Depois do teste (decisão do usuário em 2026-12-15):** vaga de empresa confidencial ou sigilosa, ou com "confidencial" no título, passa a ser **descartada** pelo filtro (antes era só alerta). Com isso, a vaga de RH "Confidencial" da `teste-universitaria` saiu da lista (3 A e 3 B); a pasta da candidatura dela ficou, só como registro do teste.
+
+**Próximo passo sugerido:** o usuário conferir à mão os 4 currículos e mensagens gerados (pastas `candidaturas/` das pessoas fictícias) e a conferência manual das vagas A e B da fase 3.
 
 ## 1. Princípio: script primeiro, IA só onde for preciso
 
@@ -134,7 +160,7 @@ Todos os comandos trabalham com a pessoa ativa (seção 4.1). Os caminhos são r
 | Setup | converter PDF/DOCX em texto; gerar e ler o formulário fixo; gravar as preferências no `perfil.yml`; validar | ler o currículo, apontar lacunas, escrever o `curriculo-base.md` e as listas de habilidades |
 | Busca | robôs nas plataformas que não proíbem robô (Gupy e 99jobs; nenhuma tem API pública); link colado; registrar URL e data de coleta | nada |
 | Triagem | deduplicar; descartar por data, palavras eliminatórias, cargos descartados, salário numérico, contrato e modalidade (quando vêm em campo próprio), sinais óbvios de golpe; somar a nota; agrupar perguntas; gravar os CSVs | extrair requisitos do texto livre; classificar tem / não tem / incerto; julgar compatibilidade do cargo; marcar "remoto" ambíguo |
-| Candidatura | criar pasta e `vaga.md`; conferir 1 página, empresa e cargo na mensagem, palavras-chave; **checar se toda data, empresa e ferramenta do texto existe no currículo base**; gerar o DOCX | escrever currículo e mensagem; revisão opcional de sentido (exageros) |
+| Candidatura | criar pasta e `vaga.md`; conferir empresa e cargo na mensagem, palavras-chave; **checar se toda data, empresa e ferramenta do texto existe no currículo base**; gerar o DOCX | escrever currículo e mensagem; revisão opcional de sentido (exageros) |
 | Acompanhamento | atualizar `acompanhamento.md`; listar candidaturas sem resposta há mais de X dias; agendar a busca diária no Agendador de Tarefas do Windows | textos de follow-up e preparação para entrevista |
 
 Correção de português: **LanguageTool rodando no próprio computador** (decidido e instalado em 2026-12-15: Java Temurin 21 + pacote Python `language_tool_python`, idioma `pt-BR`). Faz parte do `jf.py conferir`, sem IA. O serviço online do LanguageTool não deve ser usado, porque mandaria o currículo para fora.
@@ -173,16 +199,16 @@ JobFinder/
 ├── jf.py                      # atalho: python jf.py <comando> (chama src/jobfinder/cli.py)
 ├── src/jobfinder/
 │   ├── dominio/               # regras puras: perfil, pessoa, vaga, lista de vagas, controle, erros
-│   ├── servicos/              # casos de uso: pessoas, busca (depois: filtrar, nota, candidatura)
-│   ├── infra/                 # arquivos, CSV, HTTP (navegador educado), DOCX
+│   ├── servicos/              # casos de uso: pessoas, setup, busca, filtro (filtrar, nota), candidatura
+│   ├── infra/                 # arquivos, CSV, HTTP (navegador educado), DOCX, LanguageTool local
 │   │   └── fontes/            # um robô por plataforma (gupy.py, n99jobs.py) e a página de uma vaga (pagina_vaga.py)
 │   ├── contratos.py           # Protocols entre as camadas
 │   └── cli.py                 # linha de comando (logging, nunca print)
 ├── tests/unit/  tests/integracao/   # pytest, sem internet
 ├── .pessoa-ativa              # id da pessoa ativa (gravado pelo jf.py)
 ├── modelos/
-│   ├── perfil-modelo.yml      # formato e valores aceitos do perfil.yml
-│   └── curriculo.docx         # modelo visual do currículo exportado
+│   └── perfil-modelo.yml      # formato e valores aceitos do perfil.yml
+│                              # (o visual do curriculo.docx fica em src/jobfinder/dominio/curriculo_md.py)
 ├── pessoas/
 │   └── <id>/
 │       ├── info.yml           # nome e data de cadastro
@@ -199,7 +225,7 @@ JobFinder/
 │       │   └── perguntas.md         # requisitos incertos agrupados (script)
 │       ├── candidaturas/
 │       │   └── AAAA-MM-DD-empresa-cargo/
-│       │       ├── vaga.md  curriculo.md  curriculo.docx  mensagem.md
+│       │       ├── vaga.md  vaga.json  curriculo.md  curriculo.docx  mensagem.md
 │       │       ├── conferencia.md   # resultado do jf.py conferir
 │       │       └── revisao.md       # parecer do revisor (se usado)
 │       └── acompanhamento.md
@@ -245,9 +271,10 @@ As regras ficam no próprio `CLAUDE.md`, para não haver duas versões. Resumo: 
 | Comando | O que faz | Bibliotecas |
 |---|---|---|
 | `buscar`, `filtrar`, `link` | **prontos** (ver 7.1) | requests |
-| `preparar <vaga>` | cria a pasta da candidatura e o `vaga.md` | — |
-| `conferir <vaga>` | checagens fixas do currículo e da mensagem (seção 8.2) → `conferencia.md` | python-docx |
-| `docx <vaga>` | converte `curriculo.md` em `curriculo.docx` usando o modelo | python-docx |
+| `preparar <vaga>` | **pronto**: cria a pasta da candidatura, o `vaga.md` e o `vaga.json` | — |
+| `conferir <vaga>` | **pronto**: checagens fixas do currículo e da mensagem (seção 8.2) → `conferencia.md` | language-tool-python |
+| `confirmar "<dado>" sim\|nao` | **pronto**: grava em `respostas.md` a resposta sobre um dado sem origem | — |
+| `docx <vaga>` | **pronto**: converte `curriculo.md` em `curriculo.docx` (leiaute em `dominio/curriculo_md.py`) | python-docx |
 | `pendentes` | lista candidaturas sem resposta há mais de X dias | — |
 
 ### 7.3 Fontes de vagas
@@ -305,8 +332,8 @@ O arquivo é reescrito a cada rodada; as colunas Nota, Status e Observações, p
 |---|---|---|---|
 | perfilador | Lê o currículo, o perfil (formulário) e as respostas, aponta lacunas e contradições, grava `curriculo-base.md` e `entrada/habilidades.yml` (palavras-chave, requisitos que não tem, pendências). Nunca grava o `perfil.yml`: quem junta tudo é o `jf.py preferencias` | Read, Write, Glob | o mais capaz |
 | leitor-vagas | **Pronto.** Lê só as vagas que passaram nos filtros objetivos. Para cada uma, grava `avaliacao/<vaga>.json` com: requisitos (tem / não tem / incerto, nome padronizado, obrigatório ou desejável), compatibilidade do cargo (0 a 30), clareza (0 a 10), empresa identificada (sim/não), exigências escritas no texto (escolaridade, idiomas, nível, contrato, modalidade) e sinais de golpe sutis | Read, Write | Sonnet (decisão de 2026-12-15) |
-| redator | Gera `curriculo.md` e `mensagem.md` para UMA vaga | Read, Write | o mais capaz |
-| revisor (opcional) | Só o que o script não pega: exagero de experiência, tom, coerência | Read | intermediário |
+| redator | **Pronto.** Gera `curriculo.md` e `mensagem.md` para UMA vaga; na rodada 2 corrige o que o `conferencia.md` aponta | Read, Write | Opus |
+| revisor (opcional) | **Pronto.** Só o que o script não pega: exagero de experiência, mudança de sentido, tom | Read | Sonnet |
 
 Saíram: **buscador** (virou `jf.py buscar`) e **triador** (virou `jf.py filtrar` + leitor-vagas + `jf.py nota`).
 
@@ -334,7 +361,6 @@ Para isso funcionar:
 Se uma informação não estiver em nenhum dos dois, ela **não é descartada nem dada como mentira**: o script marca como "confirmar" e o agente principal pergunta à pessoa ("o currículo para a vaga X diz que você usou SAP; isso está certo? onde e quando?"). Se a pessoa confirmar, a resposta vai para `respostas.md` e o item é aceito. Se não confirmar, o item sai do texto.
 
 **Outras checagens do script (`jf.py conferir`)**, que reprovam o texto:
-- passa de 1 página no DOCX;
 - a mensagem não cita a empresa e o cargo;
 - falta a palavra-chave principal da vaga que a pessoa tem;
 - erro de português encontrado pelo LanguageTool local.
@@ -356,7 +382,8 @@ Os filtros dependem do perfil de cada pessoa. Coluna "quem" diz quem aplica.
 | for híbrida/presencial fora de `cidades_aceitas`, quando a cidade vem em campo próprio; a cidade é comparada junto com a UF (sem sigla, vale o estado onde a pessoa mora; outro estado: "Juazeiro-BA") | script |
 | cobrar taxa, curso pago ou investimento; prometer "ganhos fáceis" (lista de palavras) | script |
 | pedir dado bancário, só WhatsApp, comprar kit, PcD, banco de talentos, trainee, sem cidade ou sem descrição | script **não descarta**: status "verificar" com o motivo em Alertas |
-| empresa confidencial, sigilosa ou não informada | script **não descarta**: "verificar" (conferir quem contrata antes de mandar dados) |
+| empresa confidencial ou sigilosa, ou "confidencial" no título da vaga | script **descarta** (decisão do usuário em 2026-12-15) |
+| empresa não informada ou "não divulgada" | script **não descarta**: "verificar" (conferir quem contrata antes de mandar dados) |
 | sem cidade no campo, mas com um município no título ("- Marabá", "filial presidente prude", "\| Campos do Jordão - SP"), conferido na lista de municípios do IBGE (`src/jobfinder/dados/municipios.csv`) | script: a cidade do título vale como a do campo (descarta se estiver fora das aceitas). Bairro ("Vila Leopoldina", "filial jardim florestal") ou nome que existe em vários estados sem UF não decide: "verificar", com o local do título no aviso |
 | modalidade do campo diferente da escrita no título ou na descrição ("modelo de trabalho: híbrido", "100% remoto"); cidade do campo diferente da escrita como "Cidade/UF" (ou "\| Cidade - UF" no título), quando uma é aceita e a outra não; cidade só no texto e fora das aceitas | script **não descarta**: "verificar". Se a vaga pode ser remota e a pessoa aceita remoto, a cidade não descarta |
 | tiver contrato, modalidade, nível, escolaridade ou idioma acima do perfil, quando isso só aparece no texto livre | IA (leitor-vagas), e o script aplica a regra |
@@ -436,7 +463,7 @@ Terminar e testar o fluxo por scripts (fases 1 a 4) primeiro. O site com login e
 1. **Base** (**concluída em 2026-12-15**; ver seção 0). Estrutura de pastas, `CLAUDE.md`, `jf.py`, `/pessoa`, perfilador e `/setup`. Novos: `curriculo` com PDF, `formulario`, `preferencias`. Teste: 2 pessoas com perfis bem diferentes (ex.: ensino médio procurando CLT remoto e universitário procurando estágio híbrido); cada `perfil.yml` passa no `jf.py validar` sem misturar dados.
 2. **Busca por script.** `jf.py buscar` com a Gupy e a 99jobs pela página de busca (limites da seção 7.3), link colado e `jf.py filtrar` (**concluída em 2026-12-15**; ver seção 0). Conferência manual de 20 vagas feita pelo usuário; alertas por e-mail não serão feitos.
 3. **Leitura e nota.** leitor-vagas + `jf.py nota`. Ajustar até que 80% das vagas A e B passem na conferência manual, sem nenhum golpe.
-4. **Candidatura.** `preparar`, redator, `conferir`, `docx`, revisor opcional, para 2 vagas.
+4. **Candidatura.** `preparar`, redator, `conferir`, `docx`, revisor opcional, para 2 vagas (**implementada em 2026-12-15**; falta o teste com o redator de verdade em 2 vagas A ou B; ver seção 0).
 5. **Rotina.** Mais fontes, `pendentes`, `/interview`, `/followup`. Agendar a busca diária no Windows.
 6. **Login (se aprovado).** Site com login por pessoa (seção 12).
 

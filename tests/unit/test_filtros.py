@@ -71,6 +71,9 @@ def test_vaga_boa_passa() -> None:
         ({"contrato": "cooperado"}, "contrato autonomo fora dos aceitos"),
         ({"descricao": "Remuneração somente comissão."}, "contrato autonomo fora dos aceitos"),
         ({"modalidade": "hibrido"}, "modalidade hibrido fora das aceitas"),
+        ({"empresa": "Confidencial"}, "empresa confidencial ('Confidencial')"),
+        ({"empresa": "Empresa sigilosa"}, "empresa confidencial"),
+        ({"titulo": "Atendente - Vaga Confidencial"}, "vaga confidencial (no título)"),
         (
             {"cidade": "São Paulo", "estado": "SP"},
             "vaga presencial em São Paulo-SP, fora das cidades aceitas",
@@ -93,8 +96,7 @@ def test_descartes(mudancas: dict[str, object], motivo: str | None) -> None:
         ({"cidade": ""}, "vaga presencial sem cidade informada"),
         ({"modalidade": ""}, "modalidade não informada"),
         ({"titulo": "Atendente remoto"}, "o campo diz presencial, mas o texto fala em remoto"),
-        ({"empresa": "Confidencial"}, "empresa não identificada ('Confidencial')"),
-        ({"empresa": "Empresa sigilosa"}, "empresa não identificada"),
+        ({"empresa": "Não informada"}, "empresa não identificada ('Não informada')"),
         ({"empresa": ""}, "empresa não informada"),
         (
             {"descricao": "Modelo de trabalho: Híbrido. Salário a combinar."},

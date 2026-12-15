@@ -17,6 +17,13 @@ Uso:
   jf nota                          soma a nota A a D das vagas lidas e grava vagas/perguntas.md
   jf responder "<requisito>" sim|nao [detalhes]
                                    grava a resposta da pessoa (respostas.md e requisitos.yml)
+  jf preparar                      mostra as vagas A e B, com o código de cada uma
+  jf preparar <código> [...] [--forcar]
+                                   cria a pasta da candidatura e o vaga.md (--ab: todas as A e B)
+  jf conferir <código>             checagens fixas do currículo e da mensagem -> conferencia.md
+  jf confirmar "<dado>" sim|nao [detalhes] [--vaga <código>]
+                                   grava a resposta da pessoa sobre um dado sem origem
+  jf docx <código>                 gera o curriculo.docx da candidatura
   jf buscar --teste "cargo" --saida <pasta>
                                    busca de teste, sem pessoa ativa, gravando em <pasta>
 
@@ -38,13 +45,15 @@ from jobfinder.dominio.vaga import PaginaDeVaga
 from jobfinder.infra.armazem_vagas import ArmazemVagasArquivos
 from jobfinder.infra.arquivos import ler_yaml
 from jobfinder.infra.configuracao import ler_configuracao
+from jobfinder.infra.corretor import CorretorLanguageTool
 from jobfinder.infra.documentos import docx_para_texto, pdf_para_texto
+from jobfinder.infra.docx_curriculo import gravar_curriculo_docx
 from jobfinder.infra.fontes import criar_fontes
 from jobfinder.infra.fontes.pagina_vaga import interpretar as ler_pagina_de_vaga
 from jobfinder.infra.municipios import carregar_municipios
 from jobfinder.infra.navegador import NavegadorEducado, criar_sessao
 from jobfinder.infra.repositorio_pessoas import RepositorioPessoasArquivos
-from jobfinder.servicos import busca, filtro, pessoas, setup
+from jobfinder.servicos import busca, candidatura, filtro, pessoas, setup
 
 TAMANHO_DO_LOTE = 10  # vagas por chamada do leitor-vagas (seção 8.1 do plano)
 log = logging.getLogger("jobfinder")
@@ -374,9 +383,7 @@ def _nota(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
 def _responder(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     pessoa = pessoas.exigir_ativa(repo)
     log.info("Pessoa: %s", pessoa.nome)
-    tem = {"sim": True, "s": True, "nao": False, "não": False, "n": False}.get(args.resposta.lower())
-    if tem is None:
-        raise EntradaInvalida("A resposta deve ser 'sim' ou 'nao'.")
+    tem = _sim_ou_nao(args.resposta)
     setup.responder(
         repo, pessoa, args.requisito, tem=tem, detalhes=" ".join(args.detalhes), hoje=date.today()
     )
@@ -419,6 +426,107 @@ def _link(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     return SAIDA_OK
 
 
+def _preparar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    perfil = pessoas.exigir_perfil(repo, pessoa)
+    log.info("Pessoa: %s", pessoa.nome)
+    armazem = _armazem(pessoa.pasta / "vagas")
+    respondidos = setup.ler_respondidos(repo, pessoa)
+    notas = filtro.notas_atuais(
+        armazem, perfil, date.today(), municipios=carregar_municipios(), respondidos=respondidos
+    )
+    prontas = candidatura.vagas_para_candidatura(repo, pessoa, notas)
+    alvos = [v.codigo for v in prontas] if args.ab else args.vagas
+    if not alvos:
+        if not prontas:
+            log.info(
+                "Nenhuma vaga com nota A ou B. Rode /triar (ou python jf.py nota) e responda as perguntas."
+            )
+            return SAIDA_OK
+        log.info("Vagas A e B (escolha pelo código: python jf.py preparar <código>):")
+        for v in prontas:
+            empresa = f" ({v.nota.vaga.empresa})" if v.nota.vaga.empresa else ""
+            pronta = f"  [já preparada: candidaturas/{v.pasta}/]" if v.pasta else ""
+            log.info("  %s  %s  %s%s%s", v.nota.letra, v.codigo, v.nota.vaga.titulo, empresa, pronta)
+        return SAIDA_OK
+    for alvo in alvos:
+        dados = candidatura.preparar(
+            repo,
+            pessoa,
+            armazem,
+            notas,
+            perfil=perfil,
+            respondidos=respondidos,
+            alvo=alvo,
+            hoje=date.today(),
+            forcar=args.forcar,
+        )
+        log.info("Candidatura preparada: pessoas/%s/candidaturas/%s/", pessoa.id, dados.pasta)
+        log.info(
+            "  %s (%s), nota %s",
+            dados.vaga.titulo,
+            dados.vaga.empresa or "empresa não informada",
+            dados.nota or "-",
+        )
+    log.info("Próximo passo: o redator (IA) escreve curriculo.md e mensagem.md (/apply).")
+    return SAIDA_OK
+
+
+def _conferir(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    log.info("Pessoa: %s", pessoa.nome)
+    with CorretorLanguageTool() as corretor:
+        pasta, c = candidatura.conferir(repo, pessoa, args.vaga, corretor, date.today())
+    log.info("Conferência gravada: pessoas/%s/candidaturas/%s/conferencia.md", pessoa.id, pasta)
+    log.info("Situação: %s", c.situacao.upper())
+    for motivo in c.reprovacoes:
+        log.info("  REPROVA: %s", motivo)
+    for achado in c.do_tipo("confirmar"):
+        log.info('  CONFIRMAR com a pessoa: "%s" (%s)', achado.item, achado.onde)
+    if c.portugues_erro:
+        log.warning("  Atenção: a correção de português não rodou: %s", c.portugues_erro)
+    return SAIDA_OK if c.situacao == "aprovado" else SAIDA_ERRO
+
+
+def _confirmar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    log.info("Pessoa: %s", pessoa.nome)
+    sim = _sim_ou_nao(args.resposta)
+    candidatura.confirmar(
+        repo,
+        pessoa,
+        args.dado,
+        sim=sim,
+        detalhes=" ".join(args.detalhes),
+        hoje=date.today(),
+        vaga=args.vaga or "",
+    )
+    if sim:
+        log.info('Gravado em entrada/respostas.md: "%s" confirmado pela pessoa.', args.dado)
+    else:
+        log.info('Gravado em entrada/respostas.md: "%s" NÃO confirmado. Tire do texto.', args.dado)
+    log.info("Depois: python jf.py conferir <código>")
+    return SAIDA_OK
+
+
+def _docx(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    log.info("Pessoa: %s", pessoa.nome)
+    relativo, avisos = candidatura.gerar_docx(repo, pessoa, args.vaga, gravar_curriculo_docx)
+    log.info("Currículo gerado: pessoas/%s/%s", pessoa.id, relativo)
+    for aviso in avisos:
+        log.warning("  Atenção: %s", aviso)
+    log.info("Confira o arquivo no Word antes de enviar. O envio é sempre feito pela própria pessoa.")
+    return SAIDA_OK
+
+
+def _sim_ou_nao(texto: str) -> bool:
+    resposta = {"sim": True, "s": True, "nao": False, "não": False, "n": False}.get(texto.lower())
+    if resposta is None:
+        raise EntradaInvalida("A resposta deve ser 'sim' ou 'nao'.")
+    return resposta
+
+
 Comando = Callable[[argparse.Namespace, RepositorioPessoasArquivos], int]
 
 
@@ -456,6 +564,17 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("requisito")
     r.add_argument("resposta", help="sim ou nao")
     r.add_argument("detalhes", nargs="*", help="onde e quando aprendeu ou usou")
+    pr = comando("preparar", _preparar, "cria a pasta da candidatura de uma vaga A ou B")
+    pr.add_argument("vagas", nargs="*", help="código da vaga (sem nada: mostra as vagas A e B)")
+    pr.add_argument("--ab", action="store_true", help="prepara todas as vagas A e B")
+    pr.add_argument("--forcar", action="store_true", help="aceita vaga sem nota A ou B")
+    comando("conferir", _conferir, "confere o currículo e a mensagem de uma candidatura").add_argument("vaga")
+    c = comando("confirmar", _confirmar, "grava a resposta da pessoa sobre um dado sem origem")
+    c.add_argument("dado")
+    c.add_argument("resposta", help="sim ou nao")
+    c.add_argument("detalhes", nargs="*", help="onde e quando")
+    c.add_argument("--vaga", help="código da vaga em que o dado apareceu")
+    comando("docx", _docx, "gera o curriculo.docx de uma candidatura").add_argument("vaga")
     return p
 
 

@@ -101,3 +101,10 @@ class RepositorioPessoasArquivos:
 
     def gravar_perfil(self, pessoa: Pessoa, perfil: dict[str, Any]) -> None:
         gravar_yaml(self._arquivo(pessoa, "perfil.yml"), perfil)
+
+    def pastas(self, pessoa: Pessoa, relativo: str) -> list[str]:
+        pasta = self._arquivo(pessoa, relativo)
+        return sorted(p.name for p in pasta.iterdir() if p.is_dir()) if pasta.is_dir() else []
+
+    def caminho(self, pessoa: Pessoa, relativo: str) -> Path:
+        return self._arquivo(pessoa, relativo)

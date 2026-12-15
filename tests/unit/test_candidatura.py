@@ -1,0 +1,227 @@
+"""Candidatura (vaga.md, vaga.json, palavras-chave) e a conferência dos textos do redator."""
+
+import json
+from dataclasses import replace
+
+import pytest
+
+from jobfinder.dominio.candidatura import (
+    DadosDaCandidatura,
+    RequisitoDaVaga,
+    cargo_curto,
+    empresa_tem_nome,
+    ler_dados,
+    montar_dados,
+    nome_da_pasta,
+    palavras_chave,
+    texto_da_vaga,
+)
+from jobfinder.dominio.conferencia import (
+    ProblemaPortugues,
+    assinatura,
+    conferir_textos,
+    filtrar_portugues,
+    ler_conferencia,
+    texto_da_conferencia,
+)
+from jobfinder.dominio.erros import EntradaInvalida
+from jobfinder.dominio.nota import FIM_DO_TEXTO, Nota, ler_avaliacao, saberes_de
+from jobfinder.dominio.origem import Origens, Vocabulario, montar_origens
+from tests.unit.test_nota import PERFIL, VAGA, dados_ia
+
+
+@pytest.mark.parametrize(
+    ("titulo", "curto"),
+    [
+        ("Estágio em RH | Recrutamento e Seleção", "Estágio em RH"),
+        ("Estágio em Comércio Exterior, Administração - MSL (SANTOS/SP)", "Estágio em Comércio Exterior"),
+        ("Estagiária (o) Superior - Recursos Humanos", "Estagiária Superior"),
+        ("Auxiliar Administrativo", "Auxiliar Administrativo"),
+        ("(SP)", "(SP)"),
+    ],
+)
+def test_cargo_curto(titulo: str, curto: str) -> None:
+    assert cargo_curto(titulo) == curto
+
+
+def test_empresa_e_pasta() -> None:
+    assert not empresa_tem_nome(" Confidencial ") and empresa_tem_nome("Empresa Boa")
+    assert nome_da_pasta(VAGA, "gupy-abc") == "empresa-boa-estagio-administrativo-gupy-abc"
+    assert nome_da_pasta(replace(VAGA, empresa="", titulo="!!!"), "gupy-abc") == "gupy-abc"
+
+
+def test_palavras_chave() -> None:
+    reqs = [
+        RequisitoDaVaga("Word", False, "tem"),
+        RequisitoDaVaga("SAP", True, "incerto"),
+        RequisitoDaVaga("Excel", True, "tem"),
+    ]
+    assert palavras_chave(reqs) == ("Excel", ("Word",))
+    assert palavras_chave(reqs[:1]) == ("Word", ())
+    assert palavras_chave(reqs[1:2]) == ("", ())
+
+
+def dados(**mudancas: object) -> DadosDaCandidatura:
+    ia = ler_avaliacao(
+        dados_ia(
+            requisitos=[
+                {"nome": "Excel intermediário", "obrigatorio": True, "situacao": "tem"},
+                {"nome": "Word", "obrigatorio": False, "situacao": "tem"},
+                {"nome": "SAP", "obrigatorio": False, "situacao": "incerto"},
+                {"nome": "rotinas de RH", "obrigatorio": False, "situacao": "incerto"},
+            ]
+        ),
+        "t.json",
+    )
+    nota = Nota(VAGA, None, "A", alertas=("confira o local",))
+    base = montar_dados("gupy-abc", nota, ia, saberes_de(PERFIL, {}), "2026-12-15")
+    return replace(base, **mudancas)  # type: ignore[arg-type]
+
+
+def test_dados_e_vaga_md() -> None:
+    d = dados()
+    assert d.palavra_principal == "Excel intermediário" and d.outras_palavras == ("Word",)
+    assert d.incertos == ("SAP",) and d.nao_tem == ("rotinas de RH",)  # o perfil diz que não tem
+    texto = texto_da_vaga(d)
+    assert "**cargo para citar na mensagem:** Estágio administrativo" in texto
+    assert "o nível é o da pessoa):** Excel intermediário" in texto
+    assert "- rotinas de RH (desejável): a pessoa NÃO tem" in texto
+    assert "## Alertas" in texto and texto.rstrip().endswith(FIM_DO_TEXTO)
+    sem_nada = texto_da_vaga(replace(d, palavra_principal="", requisitos=(), alertas=()))
+    assert "- nenhuma:" in sem_nada and "## Requisitos" not in sem_nada
+    assert "(sem nome real)" in texto_da_vaga(replace(d, vaga=replace(VAGA, empresa="Confidencial")))
+
+
+def test_vaga_json_ida_e_volta() -> None:
+    d = dados()
+    assert ler_dados(json.loads(json.dumps(d.para_dict())), "vaga.json") == d
+    with pytest.raises(EntradaInvalida, match="formato errado"):
+        ler_dados([], "vaga.json")
+    ruim = d.para_dict()
+    ruim["requisitos"] = [{"nome": "X", "obrigatorio": True, "situacao": "talvez"}]
+    with pytest.raises(EntradaInvalida, match="situação desconhecida"):
+        ler_dados(ruim, "vaga.json")
+    ruim["requisitos"] = []
+    del ruim["cargo_curto"]
+    with pytest.raises(EntradaInvalida, match="cargo_curto"):
+        ler_dados(ruim, "vaga.json")
+
+
+# ---- conferência ----------------------------------------------------------------------------------------
+
+BASE = (
+    "# Ana Lima\n\nana@exemplo.invalid\n\n"
+    "## Ferramentas\n- Excel intermediário, Word\n- Estágio na Loja Azul em 2024\n"
+)
+CURRICULO = """# Ana Lima
+
+ana@exemplo.invalid
+
+## Objetivo
+
+Estágio administrativo na Empresa Boa.
+
+## Ferramentas
+
+- Excel intermediário, Word
+- Estágio na Loja Azul em 2024
+"""
+MENSAGEM = (
+    "Assunto: Candidatura para Estágio administrativo\n\n"
+    "Olá, equipe da Empresa Boa! Uso Excel intermediário.\n\nAna Lima"
+)
+
+
+def origens() -> Origens:
+    return montar_origens(BASE, "", PERFIL)
+
+
+def test_texto_bom_e_aprovado() -> None:
+    c = conferir_textos(dados(), CURRICULO, MENSAGEM, origens(), portugues=[])
+    assert c.reprovacoes == [] and c.situacao == "aprovado"
+    texto = texto_da_conferencia(c, "2026-12-15")
+    assert "- situação: **aprovado**" in texto
+    assert ler_conferencia(texto) == ("aprovado", assinatura(CURRICULO, MENSAGEM))
+    assert ler_conferencia("nada") == ("", "")
+
+
+def test_reprovacoes() -> None:
+    longo = CURRICULO.replace("# Ana Lima", "Ana Lima") + "\n".join(
+        f"- linha {i} " + "texto " * 40 for i in range(60)
+    )
+    longo = longo.replace("Excel intermediário", "Planilhas") + "\n- Experiência com rotinas de RH"
+    problema = ProblemaPortugues("CONCORDANCIA", "GRAMMAR", "Concordância.", "as coisa", ("as coisas",))
+    c = conferir_textos(dados(), longo, "Olá! Ana", origens(), portugues=[problema])
+    texto = "\n".join(c.reprovacoes)
+    assert "a pessoa disse que não tem" in texto  # rotinas de RH
+    assert "começar com o nome" in texto
+    assert "não cita a empresa" in texto and "não cita o cargo" in texto
+    assert 'falta a palavra-chave principal da vaga no currículo: "Excel intermediário"' in texto
+    assert "Sugestão: as coisas." in texto
+    assert c.situacao == "reprovado"
+    assert "## O que precisa mudar" in texto_da_conferencia(c, "2026-12-15")
+
+
+def test_confirmar_avisos_e_incompleto() -> None:
+    curriculo = CURRICULO + "- SAP e Trello\n" + "- texto " * 1 + "\n"
+    respostas = "## 2026-12-16, confirmação\n\n- Trello: sim. Usei no grêmio."
+    o = montar_origens(BASE, respostas, PERFIL)
+    d = dados(vaga=replace(VAGA, empresa="Confidencial"), outras_palavras=("Word", "PowerPoint"))
+    mensagem = "Assunto: Candidatura para Estágio administrativo\n\n" + "palavra " * 210
+    c = conferir_textos(d, curriculo, mensagem, o, portugues=None, portugues_erro="sem Java")
+    assert c.empresa_na_mensagem is None
+    assert [a.item for a in c.do_tipo("confirmar")] == ["SAP"]  # SAP também é requisito incerto da vaga
+    assert c.situacao == "confirmar"
+    texto = texto_da_conferencia(c, "2026-12-15")
+    assert '- "SAP" (currículo)' in texto and "python jf.py confirmar" in texto
+    assert "veio das respostas (2026-12-16, confirmação)" in texto
+    assert "não aparecem: PowerPoint" in texto
+    assert "confira quem contrata" in texto and "210 palavras" not in texto  # conta todas as palavras
+    assert "a correção de português não rodou: sem Java" in texto
+    # sem nada para confirmar, falta só o português
+    c2 = conferir_textos(dados(), CURRICULO, MENSAGEM, origens(), portugues=None, portugues_erro="sem Java")
+    assert c2.situacao == "incompleto"
+
+
+def test_palavra_chave_aceita_o_nivel_da_pessoa() -> None:
+    d = dados(palavra_principal="Excel básico", outras_palavras=("Noções de Word", "Pacote Office"))
+    c = conferir_textos(d, CURRICULO, MENSAGEM, origens(), portugues=[])
+    assert c.tem_principal and c.faltam_outras == ("Pacote Office",)
+    c = conferir_textos(
+        replace(d, palavra_principal="Básico em"), CURRICULO, MENSAGEM, origens(), portugues=[]
+    )
+    assert not c.tem_principal
+
+
+def test_sugestao_de_estilo_so_avisa() -> None:
+    estilo = ProblemaPortugues("REPETICAO", "STYLE", "Palavra repetida.", "muito muito", onde="mensagem")
+    c = conferir_textos(dados(), CURRICULO, MENSAGEM, origens(), portugues=[estilo])
+    assert c.situacao == "aprovado" and c.sugestoes == [estilo]
+    texto = texto_da_conferencia(c, "2026-12-15")
+    assert 'sugestão de estilo (mensagem): Palavra repetida. Trecho: "muito muito"' in texto
+
+
+def test_filtrar_portugues() -> None:
+    vocabulario = Vocabulario.de_texto("PROCV Grêmio Universitaria")
+    problemas = [
+        ProblemaPortugues("MORFOLOGIK_RULE_PT_BR", "TYPOS", "Ortografia.", "PROCV"),
+        ProblemaPortugues("MORFOLOGIK_RULE_PT_BR", "TYPOS", "Ortografia.", "Universitaria"),
+        ProblemaPortugues("MORFOLOGIK_RULE_PT_BR", "TYPOS", "Ortografia.", "exelente"),
+        ProblemaPortugues("WHITESPACE_RULE", "TYPOGRAPHY", "Espaço.", "  "),
+        ProblemaPortugues("SEPARADORES_DE_ESTADOS_BRASILEIROS_X", "TYPOGRAPHY", "Meia-risca.", " - SP"),
+        ProblemaPortugues("CONCORDANCIA", "GRAMMAR", "Concordância.", "as coisa"),
+    ]
+    assert [p.trecho for p in filtrar_portugues(problemas, [vocabulario])] == ["exelente", "as coisa"]
+
+
+@pytest.mark.parametrize(
+    ("titulo", "curto"),
+    [
+        ("ATENDENTE | RECIFE/PE", "Atendente"),
+        ("AUXILIAR DE RH - SÃO PAULO", "Auxiliar de RH"),
+        ("ATENDENTE DE RESTAURANTE ( TORRE - RECIFE/PE)", "Atendente de restaurante"),
+        ("Analista de TI", "Analista de TI"),
+    ],
+)
+def test_cargo_em_caixa_alta(titulo: str, curto: str) -> None:
+    assert cargo_curto(titulo) == curto

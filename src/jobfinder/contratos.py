@@ -6,7 +6,9 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from jobfinder.dominio.conferencia import ProblemaPortugues
 from jobfinder.dominio.controle import EstadoFonte
+from jobfinder.dominio.curriculo_md import Bloco
 from jobfinder.dominio.lista_vagas import LinhaVaga
 from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.dominio.vaga import DetalheVaga, PaginaDeVaga, Vaga
@@ -75,6 +77,13 @@ class RepositorioPessoas(Protocol):
     def gravar_texto(self, pessoa: Pessoa, relativo: str, texto: str) -> None: ...
     def ler_yaml(self, pessoa: Pessoa, relativo: str) -> dict[str, Any] | None: ...
     def gravar_perfil(self, pessoa: Pessoa, perfil: dict[str, Any]) -> None: ...
+    def pastas(self, pessoa: Pessoa, relativo: str) -> list[str]:
+        """Nomes das subpastas (vazio se a pasta não existir)."""
+        ...
+
+    def caminho(self, pessoa: Pessoa, relativo: str) -> Path:
+        """Caminho completo de um arquivo da pessoa (sem sair da pasta dela)."""
+        ...
 
 
 class LeitorDePagina(Protocol):
@@ -86,4 +95,16 @@ class LeitorDePagina(Protocol):
 class ConversorDeDocumento(Protocol):
     def __call__(self, origem: Path) -> str:
         """Devolve o texto do documento. Levanta EntradaInvalida se não conseguir ler."""
+        ...
+
+
+class Corretor(Protocol):
+    def verificar(self, texto: str) -> list[ProblemaPortugues]:
+        """Problemas de português do texto. Levanta CorretorIndisponivel se não puder rodar."""
+        ...
+
+
+class EscritorDeDocx(Protocol):
+    def __call__(self, blocos: Sequence[Bloco], destino: Path, titulo: str) -> None:
+        """Grava o currículo em DOCX (gravação atômica)."""
         ...

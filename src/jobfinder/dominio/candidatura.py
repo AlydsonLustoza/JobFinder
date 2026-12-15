@@ -1,0 +1,214 @@
+"""Candidatura a UMA vaga: a pasta, o vaga.md (para o redator ler) e o vaga.json (para os scripts).
+
+O vaga.json guarda tudo o que o `jf.py conferir` precisa saber da vaga (empresa, cargo, palavras-chave
+e requisitos), para a conferência não depender da vaga continuar no histórico de busca.
+"""
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from jobfinder.dominio.erros import EntradaInvalida
+from jobfinder.dominio.nota import (
+    FIM_DO_TEXTO,
+    INICIO_DO_TEXTO,
+    SITUACOES,
+    AvaliacaoIA,
+    Nota,
+    Saberes,
+    Situacao,
+)
+from jobfinder.dominio.texto import gerar_id
+from jobfinder.dominio.vaga import Vaga
+
+PASTA_CANDIDATURAS = "candidaturas"
+LETRAS_PARA_CANDIDATURA = frozenset({"A", "B"})
+TAMANHO_DO_NOME_DA_PASTA = 50
+EMPRESAS_SEM_NOME = frozenset({"", "confidencial", "empresa confidencial", "sigiloso", "sigilosa"})
+
+_PARENTESES = re.compile(r"\([^)]*\)")
+_SEPARADORES_DO_TITULO = re.compile(r"\s+[-–—|]\s+|,\s*|\s+/\s+")
+
+
+def cargo_curto(titulo: str) -> str:
+    """A parte principal do título, para citar na mensagem
+    ("Estágio em RH | Recrutamento - Empresa X (SP)" -> "Estágio em RH")."""
+    sem_parenteses = " ".join(_PARENTESES.sub(" ", titulo).split())
+    partes = [p.strip() for p in _SEPARADORES_DO_TITULO.split(sem_parenteses) if p.strip()]
+    return _sem_caixa_alta(partes[0]) if partes else " ".join(titulo.split())
+
+
+_LIGACAO_TEXTO = "de da do das dos e em com na no nas nos para a o"
+_LIGACAO = frozenset(_LIGACAO_TEXTO.split())
+
+
+def _sem_caixa_alta(cargo: str) -> str:
+    """Título todo em maiúsculas vira escrita normal ("ATENDENTE DE LOJA" -> "Atendente de loja").
+    Palavras curtas que não são de ligação ficam como siglas ("AUXILIAR DE RH" -> "Auxiliar de RH")."""
+    letras = [c for c in cargo if c.isalpha()]
+    if not letras or not all(c.isupper() for c in letras):
+        return cargo
+    palavras = [p if len(p) <= 3 and p.lower() not in _LIGACAO else p.lower() for p in cargo.split()]
+    texto = " ".join(palavras)
+    return texto[:1].upper() + texto[1:]
+
+
+def empresa_tem_nome(empresa: str) -> bool:
+    return " ".join(empresa.lower().split()) not in EMPRESAS_SEM_NOME
+
+
+def nome_da_pasta(vaga: Vaga, codigo: str) -> str:
+    """Nome legível e único: "<empresa>-<cargo>-<código da vaga>"."""
+    legivel = gerar_id(f"{vaga.empresa} {cargo_curto(vaga.titulo)}")[:TAMANHO_DO_NOME_DA_PASTA].strip("-")
+    return f"{legivel}-{codigo}" if legivel else codigo
+
+
+@dataclass(frozen=True, slots=True)
+class RequisitoDaVaga:
+    nome: str
+    obrigatorio: bool
+    situacao: Situacao
+
+
+@dataclass(frozen=True, slots=True)
+class DadosDaCandidatura:
+    codigo: str  # nome do arquivo da vaga (ex.: gupy-3f2a9c1b0d)
+    pasta: str  # nome da pasta em candidaturas/
+    vaga: Vaga
+    nota: str
+    alertas: tuple[str, ...]
+    cargo_curto: str
+    palavra_principal: str  # "" se a vaga não pede nada que a pessoa tem
+    outras_palavras: tuple[str, ...]
+    requisitos: tuple[RequisitoDaVaga, ...]
+    preparada_em: str
+
+    def para_dict(self) -> dict[str, Any]:
+        dados = asdict(self)
+        dados["vaga"] = self.vaga.para_dict()
+        return dados
+
+    @property
+    def incertos(self) -> tuple[str, ...]:
+        """Requisitos que a pessoa não confirmou ter: se aparecerem no texto, viram pergunta."""
+        return tuple(r.nome for r in self.requisitos if r.situacao == "incerto")
+
+    @property
+    def nao_tem(self) -> tuple[str, ...]:
+        return tuple(r.nome for r in self.requisitos if r.situacao == "nao_tem")
+
+
+def _textos(valor: object) -> tuple[str, ...]:
+    return tuple(str(v) for v in valor) if isinstance(valor, list) else ()
+
+
+def _requisito(dados: Mapping[str, Any]) -> RequisitoDaVaga:
+    situacao = next((s for s in SITUACOES if s == dados["situacao"]), None)
+    if situacao is None:
+        raise ValueError(f"situação desconhecida: {dados['situacao']!r}")
+    return RequisitoDaVaga(str(dados["nome"]), dados["obrigatorio"] is True, situacao)
+
+
+def ler_dados(dados: object, origem: str) -> DadosDaCandidatura:
+    """Lê o vaga.json gravado pelo `jf.py preparar`."""
+    if not isinstance(dados, Mapping) or not isinstance(dados.get("vaga"), Mapping):
+        raise EntradaInvalida(f"{origem} está com o formato errado. Rode de novo: python jf.py preparar")
+    try:
+        requisitos = tuple(_requisito(r) for r in dados.get("requisitos") or [])
+        return DadosDaCandidatura(
+            codigo=str(dados["codigo"]),
+            pasta=str(dados["pasta"]),
+            vaga=Vaga.de_dict(dados["vaga"]),
+            nota=str(dados.get("nota") or ""),
+            alertas=_textos(dados.get("alertas")),
+            cargo_curto=str(dados["cargo_curto"]),
+            palavra_principal=str(dados.get("palavra_principal") or ""),
+            outras_palavras=_textos(dados.get("outras_palavras")),
+            requisitos=requisitos,
+            preparada_em=str(dados.get("preparada_em") or ""),
+        )
+    except (KeyError, TypeError, ValueError) as e:
+        raise EntradaInvalida(
+            f"{origem} está com o formato errado ({e}). Rode de novo: python jf.py preparar"
+        ) from e
+
+
+def palavras_chave(requisitos: Sequence[RequisitoDaVaga]) -> tuple[str, tuple[str, ...]]:
+    """(principal, outras): requisitos da vaga que a pessoa tem. A principal é o primeiro obrigatório
+    (ou, se não houver, o primeiro desejável); o currículo precisa citá-la com as mesmas palavras."""
+    tem = [r for r in requisitos if r.situacao == "tem"]
+    if not tem:
+        return "", ()
+    principal = next((r for r in tem if r.obrigatorio), tem[0])
+    return principal.nome, tuple(r.nome for r in tem if r is not principal)
+
+
+def montar_dados(
+    codigo: str, nota: Nota, ia: AvaliacaoIA, saberes: Saberes, preparada_em: str
+) -> DadosDaCandidatura:
+    requisitos = tuple(RequisitoDaVaga(r.nome, r.obrigatorio, saberes.situacao(r)) for r in ia.requisitos)
+    principal, outras = palavras_chave(requisitos)
+    return DadosDaCandidatura(
+        codigo=codigo,
+        pasta=nome_da_pasta(nota.vaga, codigo),
+        vaga=nota.vaga,
+        nota=nota.letra,
+        alertas=nota.alertas,
+        cargo_curto=cargo_curto(nota.vaga.titulo),
+        palavra_principal=principal,
+        outras_palavras=outras,
+        requisitos=requisitos,
+        preparada_em=preparada_em,
+    )
+
+
+_SITUACAO_TEXTO = {"tem": "a pessoa tem", "nao_tem": "a pessoa NÃO tem", "incerto": "não confirmado"}
+
+
+def texto_da_vaga(dados: DadosDaCandidatura) -> str:
+    """O vaga.md: o que o redator precisa saber da vaga, com a descrição marcada como dado externo."""
+    v = dados.vaga
+    lugar = "-".join(x for x in (v.cidade, v.estado) if x) or "não informado"
+    empresa = v.empresa if empresa_tem_nome(v.empresa) else f"{v.empresa or 'não informada'} (sem nome real)"
+    linhas = [
+        f"# Candidatura: {v.titulo}",
+        "",
+        f"Gerado por `python jf.py preparar` em {dados.preparada_em}. Não edite: rode o comando de novo.",
+        "",
+        "## Dados da vaga",
+        "",
+        f"- código: {dados.codigo}",
+        f"- cargo (como no site): {v.titulo}",
+        f"- **cargo para citar na mensagem:** {dados.cargo_curto}",
+        f"- **empresa:** {empresa}",
+        f"- local: {lugar}",
+        f"- modalidade: {v.modalidade or 'não informada'}",
+        f"- contrato: {v.contrato or 'não informado'}",
+        f"- salário: {v.salario or 'não informado'}",
+        f"- nota: {dados.nota or 'sem nota'}",
+        f"- fonte: {v.fonte}, coletada em {v.coletada_em[:10] or 'data não registrada'}",
+        f"- link: {v.link}",
+    ]
+    if dados.alertas:
+        linhas += ["", "## Alertas (para a pessoa conferir)", "", *(f"- {a}" for a in dados.alertas)]
+    linhas += ["", "## Palavras-chave da vaga que a pessoa tem", ""]
+    if dados.palavra_principal:
+        linhas.append(
+            f"- **principal (citar no currículo com estas palavras; o nível é o da pessoa):** "
+            f"{dados.palavra_principal}"
+        )
+        linhas += [f"- {p}" for p in dados.outras_palavras]
+    else:
+        linhas.append(
+            "- nenhuma: a vaga não pede nada que já esteja confirmado no currículo ou nas respostas"
+        )
+    if dados.requisitos:
+        linhas += ["", "## Requisitos da vaga (leitura da IA + respostas da pessoa)", ""]
+        linhas += [
+            f"- {r.nome} ({'obrigatório' if r.obrigatorio else 'desejável'}): {_SITUACAO_TEXTO[r.situacao]}"
+            for r in dados.requisitos
+        ]
+    descricao = v.descricao.replace(INICIO_DO_TEXTO, "").replace(FIM_DO_TEXTO, "").strip()
+    linhas += ["", "## Descrição", "", INICIO_DO_TEXTO, descricao or "(sem descrição)", FIM_DO_TEXTO, ""]
+    return "\n".join(linhas)

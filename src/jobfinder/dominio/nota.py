@@ -25,7 +25,7 @@ from jobfinder.dominio.perfil import (
     NIVEIS_IDIOMA,
     REGIMES,
 )
-from jobfinder.dominio.texto import normalizar
+from jobfinder.dominio.texto import normalizar, separar_nivel
 from jobfinder.dominio.vaga import Vaga
 
 Situacao = Literal["tem", "nao_tem", "incerto"]
@@ -199,11 +199,21 @@ class Saberes:
     nao_tem: frozenset[str] = frozenset()
 
     def situacao(self, requisito: Requisito) -> Situacao:
+        """Nome igual vale primeiro. Depois, o mesmo assunto com nível: quem tem um nível atende a pedido
+        de nível igual ou menor ("Excel intermediário" atende "Excel básico" e "Excel"); quem disse não
+        ter um nível também não tem os acima dele. Sem nível escrito conta como básico."""
         nome = normalizar(requisito.nome)
         if nome in self.nao_tem:
             return "nao_tem"
         if nome in self.tem:
             return "tem"
+        assunto, pedido = separar_nivel(requisito.nome)
+        if assunto:
+            pedido = pedido or 1
+            if any(a == assunto and pedido >= (n or 1) for a, n in map(separar_nivel, self.nao_tem)):
+                return "nao_tem"
+            if any(a == assunto and (n or 1) >= pedido for a, n in map(separar_nivel, self.tem)):
+                return "tem"
         return requisito.situacao
 
 

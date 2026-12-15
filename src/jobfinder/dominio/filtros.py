@@ -138,10 +138,9 @@ def salario_informado(vaga: Vaga) -> float | None:
 # ---- lugar e modalidade escritos no título ou na descrição ---------------------------------------------
 
 SIGLAS = frozenset(ESTADOS.values())
-EMPRESA_OCULTA: tuple[str, ...] = (
-    "confidencial", "sigiloso", "sigilosa", "nao divulgado", "nao divulgada",
-    "nao informado", "nao informada",
-)  # fmt: skip
+# Vaga confidencial (no nome da empresa ou no título) é descartada (decisão do usuário em 2026-12-15).
+CONFIDENCIAL: tuple[str, ...] = ("confidencial", "sigiloso", "sigilosa")
+EMPRESA_OCULTA: tuple[str, ...] = ("nao divulgado", "nao divulgada", "nao informado", "nao informada")
 _MODO = r"(presencial|hibrid[oa]|remot[oa]|home[ -]office|teletrabalho)"
 _MODO_NO_TEXTO = (
     re.compile(
@@ -275,7 +274,11 @@ class _Juiz:
 
     def empresa(self) -> None:
         nome = normalizar(self.vaga.empresa)
-        if not nome:
+        if _achar(CONFIDENCIAL, nome):
+            self.descarte.append(f"empresa confidencial ('{self.vaga.empresa}')")
+        elif _achar(CONFIDENCIAL, normalizar(self.vaga.titulo)):
+            self.descarte.append("vaga confidencial (no título)")
+        elif not nome:
             self.alertas.append("empresa não informada: confira quem contrata antes de mandar dados")
         elif _achar(EMPRESA_OCULTA, nome):
             self.alertas.append(

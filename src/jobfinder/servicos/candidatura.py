@@ -1,0 +1,238 @@
+"""Casos de uso da fase 4 feitos por script: preparar a candidatura, conferir os textos do redator,
+gravar as confirmações da pessoa e gerar o DOCX. A IA (redator) só escreve curriculo.md e mensagem.md."""
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import date
+from typing import Any
+
+from jobfinder.contratos import ArmazemDeVagas, Corretor, EscritorDeDocx, RepositorioPessoas
+from jobfinder.dominio.candidatura import (
+    LETRAS_PARA_CANDIDATURA,
+    PASTA_CANDIDATURAS,
+    DadosDaCandidatura,
+    ler_dados,
+    montar_dados,
+    texto_da_vaga,
+)
+from jobfinder.dominio.conferencia import (
+    Conferencia,
+    ProblemaPortugues,
+    assinatura,
+    conferir_textos,
+    ler_conferencia,
+    texto_da_conferencia,
+)
+from jobfinder.dominio.curriculo_md import ler_markdown, texto_simples
+from jobfinder.dominio.erros import CorretorIndisponivel, EntradaInvalida
+from jobfinder.dominio.formulario import bloco_de_respostas
+from jobfinder.dominio.nota import Nota, ler_avaliacao, nome_do_arquivo, saberes_de
+from jobfinder.dominio.origem import montar_origens
+from jobfinder.dominio.pessoa import Pessoa
+from jobfinder.servicos.setup import CABECALHO_RESPOSTAS, RESPOSTAS
+
+CURRICULO_BASE = "curriculo-base.md"
+VAGA_MD, VAGA_JSON = "vaga.md", "vaga.json"
+CURRICULO_MD, MENSAGEM_MD = "curriculo.md", "mensagem.md"
+CONFERENCIA_MD, CURRICULO_DOCX = "conferencia.md", "curriculo.docx"
+
+
+@dataclass(frozen=True, slots=True)
+class VagaParaCandidatura:
+    codigo: str
+    nota: Nota
+    pasta: str  # pasta da candidatura, se já foi preparada
+
+
+def _ordem(nota: Nota) -> tuple[str, str]:
+    return (nota.letra or "Z", nota.vaga.titulo.lower())
+
+
+def vagas_para_candidatura(
+    repo: RepositorioPessoas, pessoa: Pessoa, notas: Sequence[Nota]
+) -> list[VagaParaCandidatura]:
+    """Vagas com nota A ou B, A primeiro, dizendo quais já têm pasta de candidatura."""
+    pastas = repo.pastas(pessoa, PASTA_CANDIDATURAS)
+    saida: list[VagaParaCandidatura] = []
+    for nota in sorted(notas, key=_ordem):
+        if nota.letra in LETRAS_PARA_CANDIDATURA and not nota.descarte:
+            codigo = nome_do_arquivo(nota.vaga.id)
+            pasta = next((p for p in pastas if p == codigo or p.endswith(f"-{codigo}")), "")
+            saida.append(VagaParaCandidatura(codigo, nota, pasta))
+    return saida
+
+
+def _achar_nota(notas: Sequence[Nota], alvo: str) -> Nota:
+    alvo = alvo.strip()
+    for nota in notas:
+        if alvo in (nome_do_arquivo(nota.vaga.id), nota.vaga.link, nota.vaga.id):
+            return nota
+    raise EntradaInvalida(
+        f"Vaga não encontrada entre as vagas lidas pela IA: {alvo!r}. "
+        "Veja os códigos das vagas A e B com: python jf.py preparar"
+    )
+
+
+def preparar(
+    repo: RepositorioPessoas,
+    pessoa: Pessoa,
+    armazem: ArmazemDeVagas,
+    notas: Sequence[Nota],
+    *,
+    perfil: Mapping[str, Any],
+    respondidos: Mapping[str, Any],
+    alvo: str,
+    hoje: date,
+    forcar: bool = False,
+) -> DadosDaCandidatura:
+    """Cria candidaturas/<pasta>/ com vaga.md (para o redator) e vaga.json (para os scripts).
+    Só vagas A ou B, a menos que ``forcar``. Nunca apaga o que o redator já escreveu."""
+    nota = _achar_nota(notas, alvo)
+    if nota.descarte:
+        raise EntradaInvalida("Essa vaga foi descartada pelos filtros: " + "; ".join(nota.descarte))
+    if nota.letra not in LETRAS_PARA_CANDIDATURA and not forcar:
+        situacao = f"nota {nota.letra}" if nota.letra else f"sem nota (status '{nota.status}')"
+        raise EntradaInvalida(
+            f"A vaga está {situacao}. Só vagas A e B seguem para a candidatura. "
+            "Se a pessoa quiser mesmo assim, use: python jf.py preparar <código> --forcar"
+        )
+    codigo = nome_do_arquivo(nota.vaga.id)
+    lidas = armazem.ler_avaliacoes()
+    ia = ler_avaliacao(lidas.get(codigo), f"vagas/avaliacao/{codigo}.json")
+    dados = montar_dados(codigo, nota, ia, saberes_de(perfil, respondidos), hoje.isoformat())
+    existente = next((p for p in repo.pastas(pessoa, PASTA_CANDIDATURAS) if p.endswith(f"-{codigo}")), None)
+    if existente:  # o título da vaga pode ter mudado: a pasta continua a mesma
+        dados = replace(dados, pasta=existente)
+    pasta = f"{PASTA_CANDIDATURAS}/{dados.pasta}"
+    repo.gravar_texto(pessoa, f"{pasta}/{VAGA_MD}", texto_da_vaga(dados))
+    repo.gravar_texto(
+        pessoa, f"{pasta}/{VAGA_JSON}", json.dumps(dados.para_dict(), ensure_ascii=False, indent=2)
+    )
+    return dados
+
+
+# ---- candidatura já preparada -----------------------------------------------------------------------
+
+
+def achar_candidatura(repo: RepositorioPessoas, pessoa: Pessoa, alvo: str) -> str:
+    """Nome da pasta da candidatura, pelo código da vaga ou pelo nome da pasta."""
+    alvo = alvo.strip().strip("/\\").split("/")[-1].split("\\")[-1]
+    achados = [
+        p for p in repo.pastas(pessoa, PASTA_CANDIDATURAS) if alvo and (p == alvo or p.endswith(f"-{alvo}"))
+    ]
+    if not achados:
+        raise EntradaInvalida(
+            f"Candidatura não encontrada: {alvo!r}. Prepare antes com: python jf.py preparar <código da vaga>"
+        )
+    if len(achados) > 1:
+        raise EntradaInvalida(f"Mais de uma candidatura combina com {alvo!r}: {', '.join(achados)}.")
+    return achados[0]
+
+
+def ler_candidatura(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) -> DadosDaCandidatura:
+    relativo = f"{PASTA_CANDIDATURAS}/{pasta}/{VAGA_JSON}"
+    texto = repo.ler_texto(pessoa, relativo)
+    if texto is None:
+        raise EntradaInvalida(f"Falta {relativo}. Rode de novo: python jf.py preparar <código da vaga>")
+    try:
+        conteudo = json.loads(texto)
+    except json.JSONDecodeError as e:
+        raise EntradaInvalida(
+            f"{relativo} está com o formato errado. Rode de novo: python jf.py preparar"
+        ) from e
+    return ler_dados(conteudo, relativo)
+
+
+def _ler_obrigatorio(repo: RepositorioPessoas, pessoa: Pessoa, relativo: str, dica: str) -> str:
+    texto = repo.ler_texto(pessoa, relativo)
+    if texto is None or not texto.strip():
+        raise EntradaInvalida(f"Falta {relativo}. {dica}")
+    return texto
+
+
+def _portugues(
+    corretor: Corretor, curriculo: str, mensagem: str
+) -> tuple[list[ProblemaPortugues] | None, str]:
+    try:
+        problemas = [
+            replace(p, onde="currículo") for p in corretor.verificar(texto_simples(ler_markdown(curriculo)))
+        ]
+        problemas += [
+            replace(p, onde="mensagem") for p in corretor.verificar(texto_simples(ler_markdown(mensagem)))
+        ]
+    except CorretorIndisponivel as e:
+        return None, str(e)
+    return problemas, ""
+
+
+def conferir(
+    repo: RepositorioPessoas, pessoa: Pessoa, alvo: str, corretor: Corretor, hoje: date
+) -> tuple[str, Conferencia]:
+    """Roda as checagens fixas e grava conferencia.md. Devolve (pasta, conferência)."""
+    pasta = achar_candidatura(repo, pessoa, alvo)
+    dados = ler_candidatura(repo, pessoa, pasta)
+    base = f"{PASTA_CANDIDATURAS}/{pasta}"
+    dica = "O redator (IA) ainda não escreveu os textos: rode /apply."
+    curriculo = _ler_obrigatorio(repo, pessoa, f"{base}/{CURRICULO_MD}", dica)
+    mensagem = _ler_obrigatorio(repo, pessoa, f"{base}/{MENSAGEM_MD}", dica)
+    origens = montar_origens(
+        _ler_obrigatorio(repo, pessoa, CURRICULO_BASE, "Rode o /setup antes."),
+        repo.ler_texto(pessoa, RESPOSTAS) or "",
+        repo.ler_perfil(pessoa) or {},
+    )
+    portugues, erro = _portugues(corretor, curriculo, mensagem)
+    resultado = conferir_textos(dados, curriculo, mensagem, origens, portugues=portugues, portugues_erro=erro)
+    repo.gravar_texto(pessoa, f"{base}/{CONFERENCIA_MD}", texto_da_conferencia(resultado, hoje.isoformat()))
+    return pasta, resultado
+
+
+def confirmar(
+    repo: RepositorioPessoas,
+    pessoa: Pessoa,
+    item: str,
+    *,
+    sim: bool,
+    detalhes: str,
+    hoje: date,
+    vaga: str = "",
+) -> None:
+    """Grava em respostas.md a resposta da pessoa sobre um dado do texto gerado que não tinha origem.
+    "sim": o dado passa a ter origem. "não": o dado vira proibido e o texto precisa ser corrigido."""
+    item = " ".join(item.split())
+    if not item:
+        raise EntradaInvalida('Diga qual é o dado (ex.: "SAP").')
+    detalhe = " ".join(detalhes.split())
+    linha = f"- {item}: {'sim' if sim else 'não'}." + (f" {detalhe}" if detalhe else "")
+    rodada = "confirmação de dado do currículo" + (f" (vaga {vaga})" if vaga else "")
+    atual = repo.ler_texto(pessoa, RESPOSTAS) or CABECALHO_RESPOSTAS
+    repo.gravar_texto(
+        pessoa, RESPOSTAS, atual.rstrip("\n") + "\n" + bloco_de_respostas(hoje.isoformat(), rodada, linha)
+    )
+
+
+def gerar_docx(
+    repo: RepositorioPessoas, pessoa: Pessoa, alvo: str, escritor: EscritorDeDocx
+) -> tuple[str, list[str]]:
+    """Gera curriculo.docx a partir do curriculo.md. Devolve (caminho relativo, avisos).
+    Avisa (sem impedir) se o texto não foi aprovado na conferência ou mudou depois dela."""
+    pasta = achar_candidatura(repo, pessoa, alvo)
+    base = f"{PASTA_CANDIDATURAS}/{pasta}"
+    curriculo = _ler_obrigatorio(repo, pessoa, f"{base}/{CURRICULO_MD}", "O redator (IA) ainda não escreveu.")
+    mensagem = repo.ler_texto(pessoa, f"{base}/{MENSAGEM_MD}") or ""
+    avisos: list[str] = []
+    conferencia = repo.ler_texto(pessoa, f"{base}/{CONFERENCIA_MD}")
+    if conferencia is None:
+        avisos.append("o texto ainda não passou pela conferência (python jf.py conferir)")
+    else:
+        situacao, marca = ler_conferencia(conferencia)
+        if marca != assinatura(curriculo, mensagem):
+            avisos.append(
+                "curriculo.md ou mensagem.md mudou depois da conferência: rode python jf.py conferir de novo"
+            )
+        elif situacao != "aprovado":
+            avisos.append(f"a conferência não aprovou o texto (situação: {situacao}); veja conferencia.md")
+    blocos = ler_markdown(curriculo)
+    relativo = f"{base}/{CURRICULO_DOCX}"
+    escritor(blocos, repo.caminho(pessoa, relativo), pessoa.nome)
+    return relativo, avisos

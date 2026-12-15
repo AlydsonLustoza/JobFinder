@@ -47,3 +47,7 @@ class PaginaMudou(ErroDaFonte):
 
 class ErroDeRede(ErroDaFonte):
     """Falha de conexão, tempo esgotado ou resposta inesperada."""
+
+
+class CorretorIndisponivel(ErroJobFinder):
+    """O corretor de português (LanguageTool local) não pôde rodar (ex.: Java não encontrado)."""

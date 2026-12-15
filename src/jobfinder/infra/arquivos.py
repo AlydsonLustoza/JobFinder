@@ -37,6 +37,19 @@ def gravar_texto_atomico(caminho: Path, texto: str, *, encoding: str = "utf-8") 
         raise
 
 
+def gravar_bytes_atomico(caminho: Path, conteudo: bytes) -> None:
+    """Como gravar_texto_atomico, para arquivos binários (ex.: DOCX)."""
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporario = tempfile.mkstemp(dir=caminho.parent, prefix=f".{caminho.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(conteudo)
+        Path(temporario).replace(caminho)
+    except BaseException:
+        Path(temporario).unlink(missing_ok=True)
+        raise
+
+
 def gravar_yaml(caminho: Path, dados: Mapping[str, Any]) -> None:
     gravar_texto_atomico(caminho, yaml.safe_dump(dict(dados), allow_unicode=True, sort_keys=False))
 

@@ -333,3 +333,76 @@ def test_triar_nota_e_responder(
     assert ";verificar;" in linhas or ";novo;" in linhas
     assert rodar(tmp_path, "triar") == 0
     assert "Nenhuma vaga esperando leitura" in capsys.readouterr().out
+
+
+class _CorretorSemErros:
+    def __enter__(self) -> "_CorretorSemErros":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def verificar(self, texto: str) -> list[object]:
+        return []
+
+
+def test_candidatura_pela_linha_de_comando(
+    tmp_path: Path,
+    internet_falsa: SessaoFalsa,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "CorretorLanguageTool", _CorretorSemErros)
+    rodar(tmp_path, "novo", "Ana Lima")
+    pasta = tmp_path / "pessoas" / "ana-lima"
+    gravar_yaml(pasta / "perfil.yml", {**PERFIL_ANA, "palavras_chave": ["Excel"]})
+    (pasta / "curriculo-base.md").write_text(
+        "# Ana Lima\n\n- Excel e atendimento a clientes\n", encoding="utf-8"
+    )
+    assert rodar(tmp_path, "preparar") == 0
+    assert "Nenhuma vaga com nota A ou B" in capsys.readouterr().out
+    assert rodar(tmp_path, "buscar", "gupy") == 0
+    nome = nome_do_arquivo("gupy:101")
+    avaliacao = {
+        "vaga": "gupy:101",
+        "requisitos": [{"nome": "Excel", "obrigatorio": True, "situacao": "tem", "origem": "perfil"}],
+        "cargo": 26,
+        "clareza": 8,
+        "empresa_identificada": True,
+        "exige": {},
+        "golpe": "",
+    }
+    (pasta / "vagas" / "avaliacao").mkdir()
+    (pasta / "vagas" / "avaliacao" / f"{nome}.json").write_text(json.dumps(avaliacao), encoding="utf-8")
+    capsys.readouterr()
+
+    assert rodar(tmp_path, "preparar") == 0
+    assert nome in capsys.readouterr().out
+    assert rodar(tmp_path, "preparar", "--ab") == 0
+    saida = capsys.readouterr().out
+    assert f"candidaturas/empresa-exemplo-auxiliar-administrativo-{nome}/" in saida
+    candidatura = pasta / "candidaturas" / f"empresa-exemplo-auxiliar-administrativo-{nome}"
+    assert rodar(tmp_path, "preparar") == 0
+    assert "[já preparada" in capsys.readouterr().out
+
+    assert rodar(tmp_path, "conferir", nome) == 1
+    assert "O redator (IA) ainda não escreveu" in capsys.readouterr().out
+    (candidatura / "curriculo.md").write_text("# Ana Lima\n\n- Excel e SAP\n", encoding="utf-8")
+    (candidatura / "mensagem.md").write_text(
+        "Assunto: Candidatura para Auxiliar Administrativo\n\nOlá, Empresa Exemplo!\n\nAna Lima",
+        encoding="utf-8",
+    )
+    assert rodar(tmp_path, "conferir", nome) == 1
+    saida = capsys.readouterr().out
+    assert "Situação: CONFIRMAR" in saida and 'CONFIRMAR com a pessoa: "SAP"' in saida
+    assert rodar(tmp_path, "confirmar", "SAP", "talvez") == 1
+    assert rodar(tmp_path, "confirmar", "SAP", "sim", "usei", "em", "2023", "--vaga", nome) == 0
+    assert "confirmado pela pessoa" in capsys.readouterr().out
+    assert rodar(tmp_path, "conferir", nome) == 0
+    assert "Situação: APROVADO" in capsys.readouterr().out
+    assert rodar(tmp_path, "docx", nome) == 0
+    saida = capsys.readouterr().out
+    assert "curriculo.docx" in saida and "Atenção" not in saida
+    assert (candidatura / "curriculo.docx").exists()
+    assert rodar(tmp_path, "confirmar", "Trello", "nao") == 0
+    assert "NÃO confirmado" in capsys.readouterr().out

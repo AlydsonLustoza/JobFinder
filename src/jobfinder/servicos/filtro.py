@@ -114,6 +114,35 @@ def _aplicar_notas(
     return saida, parcial
 
 
+def _avaliar_tudo(
+    armazem: ArmazemDeVagas,
+    perfil: Mapping[str, Any],
+    hoje: date,
+    municipios: Municipios,
+    respondidos: Mapping[str, Any],
+) -> tuple[list[Avaliacao], list[tuple[Vaga, Vaga]], ResultadoFiltro]:
+    criterios = criterios_de(perfil, municipios)
+    detalhes = armazem.ler_detalhes()
+    vagas = [completar(v, detalhes[v.id]) if v.id in detalhes else v for v in armazem.todas_as_vagas()]
+    unicas, repetidas = separar_repetidas(vagas)
+    avaliacoes, resultado = _aplicar_notas(
+        [avaliar(v, criterios, hoje) for v in unicas], armazem, perfil, saberes_de(perfil, respondidos)
+    )
+    return avaliacoes, repetidas, resultado
+
+
+def notas_atuais(
+    armazem: ArmazemDeVagas,
+    perfil: Mapping[str, Any],
+    hoje: date,
+    *,
+    municipios: Municipios = SEM_MUNICIPIOS,
+    respondidos: Mapping[str, Any] | None = None,
+) -> list[Nota]:
+    """As notas das vagas lidas pela IA, calculadas como no `filtrar`, mas sem gravar nada."""
+    return _avaliar_tudo(armazem, perfil, hoje, municipios, respondidos or {})[2].notas
+
+
 def filtrar(
     armazem: ArmazemDeVagas,
     perfil: Mapping[str, Any],
@@ -126,13 +155,7 @@ def filtrar(
     """Aplica os filtros objetivos a todas as vagas guardadas e, nas que a IA já leu, a nota (A a D).
     Grava candidatas.json, descartadas.csv, perguntas.md e vagas.csv (preservando o que a pessoa
     escreveu). ``respondidos`` é o conteúdo de entrada/requisitos.yml."""
-    criterios = criterios_de(perfil, municipios)
-    detalhes = armazem.ler_detalhes()
-    vagas = [completar(v, detalhes[v.id]) if v.id in detalhes else v for v in armazem.todas_as_vagas()]
-    unicas, repetidas = separar_repetidas(vagas)
-    avaliacoes, resultado = _aplicar_notas(
-        [avaliar(v, criterios, hoje) for v in unicas], armazem, perfil, saberes_de(perfil, respondidos or {})
-    )
+    avaliacoes, repetidas, resultado = _avaliar_tudo(armazem, perfil, hoje, municipios, respondidos or {})
     notas = {n.vaga.link: (n.letra, n.status) for n in resultado.notas if not n.descarte}
 
     armazem.gravar_descartadas(linhas_descartadas(avaliacoes, repetidas))
