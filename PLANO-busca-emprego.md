@@ -8,11 +8,11 @@ O sistema atende várias pessoas, cada uma com a própria escolaridade, os próp
 
 ## 0. Situação atual (atualizada em 2026-12-15)
 
-**Fase em andamento: 1 (Base), com a busca da fase 2 já funcionando.**
+**Fase 1 (Base) concluída em 2026-12-15. Próxima: fase 2 (busca), cujo `jf.py buscar` já funciona.**
 
 | Fase | Pronto | Falta |
 |---|---|---|
-| 1. Base | `jf.py` `novo`, `lista`, `usar`, `ativa`, `validar`, `resumo`, `curriculo` (DOCX, MD, TXT); `/pessoa`, `/setup` e o agente perfilador; pessoa fictícia de teste | `curriculo` com PDF; `formulario` e `preferencias`; rodar `/setup` de verdade (perfilador nunca foi testado); teste com 2 pessoas de perfis diferentes |
+| 1. Base | **concluída.** `jf.py` `novo`, `lista`, `usar`, `ativa`, `curriculo` (DOCX, PDF, MD, TXT), `formulario`, `preferencias`, `validar`, `resumo`; `/pessoa`, `/setup` e o agente perfilador (testado de verdade); teste com 2 pessoas fictícias de perfis diferentes | — |
 | 2. Busca | `jf.py buscar` com robôs da Gupy e da 99jobs; lista em `vagas.csv` | `filtrar`; link colado; alertas por e-mail; conferir 20 vagas à mão |
 | 3. Leitura e nota | — | agente leitor-vagas, `jf.py nota`, `/triar` |
 | 4. Candidatura | — | `preparar`, redator, `conferir` (com LanguageTool), `docx`, revisor, `/apply` |
@@ -21,18 +21,22 @@ O sistema atende várias pessoas, cada uma com a própria escolaridade, os próp
 
 **Código e ferramentas**
 - Pacote `src/jobfinder/` em camadas (domínio, serviços, infra), seguindo os padrões de código do `CLAUDE.md`.
-- Checagens: ruff e mypy (estrito) sem avisos; 109 testes com pytest, cobertura de 98%; bandit e pip-audit sem problemas.
+- Checagens: ruff e mypy (estrito) sem avisos; 139 testes com pytest, cobertura de 98%; bandit e pip-audit sem problemas.
 - Ambiente com `uv` (`.venv` e `uv.lock`). Java Temurin 21 e LanguageTool instalados (uso previsto na fase 4).
 - **Git e GitHub:** repositório privado `AlydsonLustoza/JobFinder`, branch `main`, primeiro commit enviado em 2026-12-15. O `pre-commit` roda as checagens antes de cada commit. A pasta `pessoas/` nunca vai para o git.
 
-**Pessoas:** só a pessoa fictícia `teste-ficticio` (dados inventados; perfil e currículo base escritos à mão). Busca real em 2026-12-15: 36 vagas da Gupy e 41 da 99jobs, sem filtro nem nota.
+**Pessoas (todas fictícias, só para teste):**
+- `teste-ficticio`: ensino médio, Recife, CLT remoto ou presencial, atendente e auxiliar administrativo. Currículo em MD. Busca real em 2026-12-15: 36 vagas da Gupy e 41 da 99jobs, sem filtro nem nota.
+- `teste-universitaria`: faculdade em andamento, São Paulo, estágio híbrido ou presencial, administração e RH, inglês intermediário. Currículo em PDF.
+
+**Teste da fase 1 (2026-12-15):** as duas passaram pelo `/setup` completo (currículo → formulário → `preferencias` → perfilador análise → perguntas → perfilador geração → `preferencias` → `validar`). Resultado: os dois `perfil.yml` passam no `validar` sem erros nem avisos; nenhum dado de uma pessoa aparece na pasta da outra; o perfilador não mexeu no `perfil.yml` (só as três listas de habilidades mudaram, pelo script); perguntas puladas viraram pendência e o que a pessoa disse não saber foi para `requisitos_que_nao_tem`. **Achado:** o perfilador acrescentou uma palavra sem origem ("voluntária") num cargo e avisou; foi removida à mão. Isso confirma a necessidade da trava do `jf.py conferir` (seção 8.2), que também deve conferir o `curriculo-base.md` gerado pelo perfilador.
 
 **Ajustes temporários (desfazer antes de usar com pessoas reais)**
 - Limite de uma busca por dia desligado (`[tool.jobfinder] limite_diario = false` no `pyproject.toml`).
 
 **Decisões em aberto:** ler a descrição das vagas da 99jobs (decidir com o `filtrar`); confirmar se Gupy, 99jobs e Catho têm alerta por e-mail; login por pessoa (seção 12).
 
-**Próximo passo sugerido:** `jf.py filtrar` (fase 2), testado com as 77 vagas da pessoa fictícia; depois rodar `/setup` com ela para testar o perfilador.
+**Próximo passo sugerido:** `jf.py filtrar` (fase 2), testado com as vagas das duas pessoas fictícias.
 
 ## 1. Princípio: script primeiro, IA só onde for preciso
 
@@ -58,9 +62,12 @@ Regra de ouro: a IA devolve **dados simples** (sim/não, listas, classificaçõe
 [2] jf.py curriculo           (script) converte PDF/DOCX em texto
     jf.py formulario          (script) gera o formulário fixo de perguntas
     Pessoa responde o formulário
-    jf.py preferencias        (script) grava a parte fixa do perfil.yml a partir do formulário
-    /setup → perfilador       (IA) lê currículo + respostas, aponta lacunas,
-                                   grava curriculo-base.md e as listas de habilidades
+    jf.py preferencias        (script) grava o perfil.yml a partir do formulário
+                                   (pergunta 8, texto livre, vai para respostas.md)
+    /setup → perfilador       (IA) lê currículo + perfil + respostas, aponta lacunas;
+                                   a pessoa responde (respostas.md); grava
+                                   curriculo-base.md e entrada/habilidades.yml
+    jf.py preferencias        (script) de novo: junta as habilidades ao perfil.yml
     jf.py validar             (script) confere o perfil.yml
         │
 [3] jf.py buscar              (script) busca nas fontes com acesso organizado e nos
@@ -119,6 +126,8 @@ Correção de português: **LanguageTool rodando no próprio computador** (decid
 
 As perguntas 1 a 7, 9, 10 e 11 têm resposta curta ou de escolha, então viram um **formulário fixo** gerado e lido por script (`jf.py formulario` e `jf.py preferencias`), sem IA. As opções vêm com explicação simples (ex.: "PJ (você emite nota fiscal como empresa)").
 
+**Formato (pronto desde 2026-12-15):** um arquivo Markdown que a pessoa preenche em qualquer editor de texto: marca opções com X (`- [X] CLT (carteira assinada)`) e escreve respostas curtas depois dos dois-pontos (`Cidade onde você mora (*): Recife`). As perguntas ficam definidas no código (`src/jobfinder/dominio/formulario.py`), que gera e lê o arquivo. O script aceita variações comuns ("[x]", "R$ 1.800,00", "Inglês básico", nome do estado por extenso), mostra todos os problemas de uma vez e não grava nada se houver erro. O que o currículo e o perfil anterior já dizem vem preenchido, para a pessoa conferir. Se a pessoa preferir, o agente faz as perguntas no chat e copia as respostas para o arquivo com as palavras dela.
+
 A IA entra só na pergunta 8 e nas lacunas do currículo: o perfilador lê o currículo e grava em `entrada/analise.md` as dúvidas específicas daquela pessoa (ex.: "o currículo diz 'atendimento' em 2021, mas não diz a empresa"). Se o currículo já responde uma pergunta, ela vira confirmação.
 
 Regra: a IA só usa o que estiver no currículo ou nas respostas. Se faltar informação, pergunta de novo.
@@ -144,13 +153,13 @@ JobFinder/
 ├── .pessoa-ativa              # id da pessoa ativa (gravado pelo jf.py)
 ├── modelos/
 │   ├── perfil-modelo.yml      # formato e valores aceitos do perfil.yml
-│   ├── formulario.md          # formulário fixo do setup
 │   └── curriculo.docx         # modelo visual do currículo exportado
 ├── pessoas/
 │   └── <id>/
 │       ├── info.yml           # nome e data de cadastro
-│       ├── entrada/           # currículo original, curriculo.txt, formulario.md, analise.md, respostas.md
-│       ├── perfil.yml         # preferências (script) + habilidades (perfilador)
+│       ├── entrada/           # currículo original, curriculo.txt, formulario.md, analise.md,
+│       │                      # respostas.md, habilidades.yml
+│       ├── perfil.yml         # gravado só pelo jf.py preferencias: formulário + habilidades.yml
 │       ├── curriculo-base.md  # currículo mestre, fonte única de verdade
 │       ├── vagas/
 │       │   ├── bruto/<fonte>.json   # saída de cada fonte (script)
@@ -190,7 +199,9 @@ As regras ficam no próprio `CLAUDE.md`, para não haver duas versões. Resumo: 
 | Comando | O que faz |
 |---|---|
 | `novo`, `lista`, `usar`, `ativa` | cadastro e pessoa ativa |
-| `curriculo` | encontra o currículo e converte DOCX para texto |
+| `curriculo` | encontra o currículo e converte DOCX e PDF para texto (pypdf); PDF escaneado vai direto para a IA |
+| `formulario [--refazer]` | gera `entrada/formulario.md`, já preenchido com o perfil atual e o óbvio do currículo (cidade, UF, e-mail, telefone, LinkedIn) |
+| `preferencias` | lê o formulário respondido e grava o `perfil.yml` (parte fixa do formulário + `entrada/habilidades.yml` do perfilador); a pergunta 8 vai para `respostas.md` |
 | `validar` | confere campos e valores do `perfil.yml` |
 | `resumo` | mostra o perfil em linguagem simples |
 | `buscar [fonte]` | robôs da Gupy e da 99jobs (detalhes na seção 7.3) |
@@ -199,9 +210,6 @@ As regras ficam no próprio `CLAUDE.md`, para não haver duas versões. Resumo: 
 
 | Comando | O que faz | Bibliotecas |
 |---|---|---|
-| `curriculo` (ampliar) | converter também PDF em texto; avisar se o PDF for escaneado (aí a IA lê) | pypdf |
-| `formulario` | gera `entrada/formulario.md` a partir de `modelos/formulario.md`, já preenchido com o que o currículo tiver de óbvio (cidade, e-mail) | — |
-| `preferencias` | lê o formulário respondido e grava a parte fixa do `perfil.yml` | PyYAML |
 | `buscar [fonte]` | **pronto.** Robôs da Gupy e da 99jobs (`src/jobfinder/infra/fontes/`), com os limites da seção 7.3; grava `bruto/<fonte>.json` com URL e data de coleta e atualiza `vagas.csv` | requests |
 | `filtrar` | deduplica e aplica os filtros objetivos (seção 9) → `candidatas.json` e `descartadas.csv` | — |
 | `nota` | lê as avaliações da IA, soma a nota (seção 10) e grava `vagas.csv` e `perguntas.md` | — |
@@ -265,7 +273,7 @@ O arquivo é reescrito a cada rodada; as colunas Nota, Status e Observações, p
 
 | Agente | Função | Ferramentas | Modelo sugerido |
 |---|---|---|---|
-| perfilador | Lê o currículo e as respostas, aponta lacunas, grava `curriculo-base.md` e as listas de habilidades do `perfil.yml` (as preferências fixas vêm do script) | Read, Write, Glob | o mais capaz |
+| perfilador | Lê o currículo, o perfil (formulário) e as respostas, aponta lacunas e contradições, grava `curriculo-base.md` e `entrada/habilidades.yml` (palavras-chave, requisitos que não tem, pendências). Nunca grava o `perfil.yml`: quem junta tudo é o `jf.py preferencias` | Read, Write, Glob | o mais capaz |
 | leitor-vagas | Lê só as vagas que passaram nos filtros objetivos. Para cada uma, grava `avaliacao/<vaga>.json` com: requisitos (tem / não tem / incerto), compatibilidade do cargo (0 a 30), clareza (0 a 10), empresa identificada (sim/não), modalidade ambígua (sim/não), sinais de golpe sutis | Read, Write | econômico ou intermediário |
 | redator | Gera `curriculo.md` e `mensagem.md` para UMA vaga | Read, Write | o mais capaz |
 | revisor (opcional) | Só o que o script não pega: exagero de experiência, tom, coerência | Read | intermediário |
@@ -290,7 +298,7 @@ Princípios:
 
 Para isso funcionar:
 - toda resposta da pessoa é gravada em `entrada/respostas.md` assim que é dada, com a data e a rodada (ex.: "2026-12-20, perguntas das vagas: sabe Excel avançado, usou na empresa X em 2023");
-- o `jf.py conferir` consulta o currículo base **e** o `respostas.md`. Não depende de o perfilador já ter levado a resposta para o currículo base;
+- o `jf.py conferir` consulta o currículo base **e** o `respostas.md`. A mesma checagem vale para o próprio `curriculo-base.md` gerado pelo perfilador, contra o currículo original e as respostas (no teste de 2026-12-15 o perfilador acrescentou uma palavra sem origem). Não depende de o perfilador já ter levado a resposta para o currículo base;
 - se o perfilador ainda não atualizou o currículo base, o script só avisa ("informação vinda das respostas de 2026-12-20, ainda fora do currículo base"), sem reprovar.
 
 Se uma informação não estiver em nenhum dos dois, ela **não é descartada nem dada como mentira**: o script marca como "confirmar" e o agente principal pergunta à pessoa ("o currículo para a vaga X diz que você usou SAP; isso está certo? onde e quando?"). Se a pessoa confirmar, a resposta vai para `respostas.md` e o item é aceito. Se não confirmar, o item sai do texto.
@@ -391,7 +399,7 @@ Terminar e testar o fluxo por scripts (fases 1 a 4) primeiro. O site com login e
 
 ## 13. Fases de implementação
 
-1. **Base** (em andamento; ver seção 0). Estrutura de pastas, `CLAUDE.md`, `jf.py`, `/pessoa`, perfilador e `/setup`. Novos: `curriculo` com PDF, `formulario`, `preferencias`. Teste: 2 pessoas com perfis bem diferentes (ex.: ensino médio procurando CLT remoto e universitário procurando estágio híbrido); cada `perfil.yml` passa no `jf.py validar` sem misturar dados.
+1. **Base** (**concluída em 2026-12-15**; ver seção 0). Estrutura de pastas, `CLAUDE.md`, `jf.py`, `/pessoa`, perfilador e `/setup`. Novos: `curriculo` com PDF, `formulario`, `preferencias`. Teste: 2 pessoas com perfis bem diferentes (ex.: ensino médio procurando CLT remoto e universitário procurando estágio híbrido); cada `perfil.yml` passa no `jf.py validar` sem misturar dados.
 2. **Busca por script.** `jf.py buscar` com a Gupy e a 99jobs pela página de busca (limites da seção 7.3; **pronto**), link colado e alertas por e-mail. `jf.py filtrar`. Conferir manualmente 20 vagas.
 3. **Leitura e nota.** leitor-vagas + `jf.py nota`. Ajustar até que 80% das vagas A e B passem na conferência manual, sem nenhum golpe.
 4. **Candidatura.** `preparar`, redator, `conferir`, `docx`, revisor opcional, para 2 vagas.

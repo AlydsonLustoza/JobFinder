@@ -10,6 +10,7 @@ from jobfinder.dominio.controle import EstadoFonte
 from jobfinder.dominio.erros import (
     ArquivoEmUso,
     CurriculoNaoEncontrado,
+    EntradaInvalida,
     PerfilAusente,
     PessoaNaoEncontrada,
     SemPessoaAtiva,
@@ -18,11 +19,13 @@ from jobfinder.dominio.lista_vagas import LinhaVaga
 from jobfinder.dominio.vaga import Vaga
 from jobfinder.infra.armazem_vagas import ArmazemVagasArquivos
 from jobfinder.infra.arquivos import gravar_yaml, ler_json, ler_yaml
-from jobfinder.infra.documentos import docx_para_texto
+from jobfinder.infra.documentos import docx_para_texto, pdf_para_texto
 from jobfinder.infra.repositorio_pessoas import RepositorioPessoasArquivos
 from jobfinder.servicos import pessoas
+from tests.pdf_simples import pdf_com_texto
 
 HOJE = date(2026, 12, 15)
+CONVERSORES = {".docx": docx_para_texto, ".pdf": pdf_para_texto}
 
 
 @pytest.fixture
@@ -77,25 +80,68 @@ class TestPessoas:
     def test_curriculo(self, repo: RepositorioPessoasArquivos) -> None:
         pessoa, _ = pessoas.cadastrar(repo, "Ana Lima", HOJE)
         with pytest.raises(CurriculoNaoEncontrado):
-            pessoas.preparar_curriculo(repo, pessoa, docx_para_texto)
+            pessoas.preparar_curriculo(repo, pessoa, CONVERSORES)
         doc = docx.Document()
         doc.add_paragraph("Experiência: atendimento")
         tabela = doc.add_table(rows=1, cols=2)
         tabela.rows[0].cells[0].text, tabela.rows[0].cells[1].text = "Empresa X", "2023"
         doc.save(str(pessoa.pasta / "entrada" / "cv.docx"))
         (pessoa.pasta / "entrada" / "analise.md").write_text("gerado", encoding="utf-8")
-        texto = pessoas.preparar_curriculo(repo, pessoa, docx_para_texto)
-        assert texto.name == "curriculo.txt"
-        assert texto.read_text(encoding="utf-8") == "Experiência: atendimento\nEmpresa X | 2023"
+        preparado = pessoas.preparar_curriculo(repo, pessoa, CONVERSORES)
+        assert preparado.caminho.name == "curriculo.txt"
+        assert preparado.aviso is None
+        assert preparado.caminho.read_text(encoding="utf-8") == "Experiência: atendimento\nEmpresa X | 2023"
         (pessoa.pasta / "entrada" / "outro.pdf").write_bytes(b"%PDF")
         with pytest.raises(CurriculoNaoEncontrado, match="mais de um"):
-            pessoas.preparar_curriculo(repo, pessoa, docx_para_texto)
+            pessoas.preparar_curriculo(repo, pessoa, CONVERSORES)
 
     def test_curriculo_em_texto_e_usado_direto(self, repo: RepositorioPessoasArquivos) -> None:
         pessoa, _ = pessoas.cadastrar(repo, "Ana Lima", HOJE)
         cv = pessoa.pasta / "entrada" / "cv.md"
         cv.write_text("# CV", encoding="utf-8")
-        assert pessoas.preparar_curriculo(repo, pessoa, docx_para_texto) == cv
+        assert pessoas.preparar_curriculo(repo, pessoa, CONVERSORES).caminho == cv
+
+    def test_curriculo_em_pdf(self, repo: RepositorioPessoasArquivos) -> None:
+        pessoa, _ = pessoas.cadastrar(repo, "Ana Lima", HOJE)
+        linhas = ["Ana Lima - São Paulo - SP", "Formação: Administração (cursando)"] + [
+            f"Experiência {i}: atendimento ao público e organização de documentos" for i in range(8)
+        ]
+        (pessoa.pasta / "entrada" / "cv.pdf").write_bytes(pdf_com_texto(linhas))
+        preparado = pessoas.preparar_curriculo(repo, pessoa, CONVERSORES)
+        assert preparado.aviso is None
+        texto = preparado.caminho.read_text(encoding="utf-8")
+        assert preparado.caminho.name == "curriculo.txt"
+        assert "Formação: Administração (cursando)" in texto
+
+    def test_pdf_escaneado_vai_direto_para_a_ia(self, repo: RepositorioPessoasArquivos) -> None:
+        pessoa, _ = pessoas.cadastrar(repo, "Ana Lima", HOJE)
+        cv = pessoa.pasta / "entrada" / "cv.pdf"
+        cv.write_bytes(pdf_com_texto([]))
+        preparado = pessoas.preparar_curriculo(repo, pessoa, CONVERSORES)
+        assert preparado.caminho == cv
+        assert preparado.aviso and "imagem" in preparado.aviso
+        assert not (pessoa.pasta / "entrada" / "curriculo.txt").exists()
+
+    def test_pdf_estragado(self, repo: RepositorioPessoasArquivos) -> None:
+        pessoa, _ = pessoas.cadastrar(repo, "Ana Lima", HOJE)
+        (pessoa.pasta / "entrada" / "cv.pdf").write_bytes(b"%PDF-1.4 isto nao e um pdf")
+        with pytest.raises(EntradaInvalida, match="Não consegui ler o PDF"):
+            pessoas.preparar_curriculo(repo, pessoa, CONVERSORES)
+
+    def test_arquivos_nao_saem_da_pasta_da_pessoa(self, repo: RepositorioPessoasArquivos) -> None:
+        pessoa, _ = pessoas.cadastrar(repo, "Ana Lima", HOJE)
+        repo.gravar_texto(pessoa, "entrada/nota.md", "oi")
+        assert repo.ler_texto(pessoa, "entrada/nota.md") == "oi"
+        assert repo.ler_texto(pessoa, "entrada/nada.md") is None
+        for caminho in ("../outra/perfil.yml", "../../.pessoa-ativa", "."):
+            with pytest.raises(EntradaInvalida):
+                repo.gravar_texto(pessoa, caminho, "x")
+        (pessoa.pasta / "entrada" / "ruim.yml").write_text("- a\n- b\n", encoding="utf-8")
+        with pytest.raises(EntradaInvalida):
+            repo.ler_yaml(pessoa, "entrada/ruim.yml")
+        (pessoa.pasta / "entrada" / "quebrado.yml").write_text("a: [\n", encoding="utf-8")
+        with pytest.raises(EntradaInvalida):
+            repo.ler_yaml(pessoa, "entrada/quebrado.yml")
 
 
 class TestArmazem:

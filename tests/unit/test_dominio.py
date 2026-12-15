@@ -67,6 +67,14 @@ class TestPessoa:
             (SituacaoDaPasta(True, True, True, True), "perfil pronto, com vagas"),
             (SituacaoDaPasta(True, True, False, True), "perfil pronto, falta buscar vagas (jf.py buscar)"),
             (SituacaoDaPasta(False, False, False, True), "currículo enviado, falta rodar /setup"),
+            (
+                SituacaoDaPasta(False, False, False, True, tem_formulario=True),
+                "formulário gerado, falta responder e rodar jf.py preferencias",
+            ),
+            (
+                SituacaoDaPasta(True, False, False, True, tem_formulario=True),
+                "preferências gravadas, falta terminar o /setup (perfilador)",
+            ),
             (SituacaoDaPasta(False, False, False, False), "falta colocar o currículo em entrada/"),
         ],
     )

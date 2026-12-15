@@ -1,5 +1,6 @@
 """A linha de comando de ponta a ponta, numa pasta temporária e sem internet."""
 
+import shutil
 from functools import partial
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from jobfinder import cli
 from jobfinder.infra.arquivos import gravar_yaml
 from jobfinder.infra.navegador import NavegadorEducado
 from tests.conftest import ITEM_GUPY, PAGINA_99JOBS, RespostaFalsa, SessaoFalsa, pagina_gupy
+from tests.pdf_simples import pdf_com_texto
 
 
 def rodar(raiz: Path, *args: str) -> int:
@@ -150,3 +152,46 @@ def test_buscar_sem_limite_diario(
         texto = capsys.readouterr().out
         assert "limite de uma busca por dia DESLIGADO" in texto
         assert "gupy: 1 vagas" in texto
+
+
+def test_formulario_e_preferencias(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    pasta = tmp_path / "pessoas" / "ana-lima"
+    (pasta / "entrada" / "cv.pdf").write_bytes(
+        pdf_com_texto(["Ana Lima", "Osasco - SP | ana@exemplo.com"] + ["Atendimento ao público"] * 12)
+    )
+    assert rodar(tmp_path, "curriculo") == 0
+    assert "entrada/curriculo.txt" in capsys.readouterr().out
+    assert rodar(tmp_path, "formulario") == 0
+    assert "Formulário gravado: pessoas/ana-lima/entrada/formulario.md" in capsys.readouterr().out
+    assert rodar(tmp_path, "formulario") == 1
+    assert rodar(tmp_path, "formulario", "--refazer") == 0
+
+    assert rodar(tmp_path, "preferencias") == 1
+    assert "Não encontrei modelos/perfil-modelo.yml" in capsys.readouterr().out
+    (tmp_path / "modelos").mkdir()
+    shutil.copy(Path(__file__).parents[2] / "modelos" / "perfil-modelo.yml", tmp_path / "modelos")
+    assert rodar(tmp_path, "preferencias") == 1
+    assert "falta responder" in capsys.readouterr().out
+
+    formulario = pasta / "entrada" / "formulario.md"
+    texto = formulario.read_text(encoding="utf-8")
+    for antigo, novo in [
+        ("(*):\n", "(*): atendente\n"),
+        ("- [ ] CLT", "- [X] CLT"),
+        ("- [ ] Remoto", "- [X] Remoto"),
+        ("- [ ] Júnior", "- [X] Júnior"),
+        ("- [ ] Ensino médio completo", "- [X] Ensino médio completo"),
+        ("Pode usar várias linhas.\n", "Pode usar várias linhas.\n\nSei usar o Canva desde 2023.\n"),
+    ]:
+        texto = texto.replace(antigo, novo, 1)
+    formulario.write_text(texto, encoding="utf-8")
+    assert rodar(tmp_path, "preferencias") == 0
+    saida = capsys.readouterr().out
+    assert "Perfil gravado: pessoas/ana-lima/perfil.yml" in saida
+    assert "resposta da pergunta 8 guardada" in saida
+    assert "AVISO: Aceita remoto, mas não informou o computador." in saida
+    (pasta / "entrada" / "habilidades.yml").write_text("palavras_chave: [Canva]\n", encoding="utf-8")
+    assert rodar(tmp_path, "preferencias") == 0
+    assert "habilidades do perfilador incluídas" in capsys.readouterr().out
+    assert rodar(tmp_path, "validar") == 0

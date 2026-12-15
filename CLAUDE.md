@@ -25,7 +25,7 @@ Prioridade: primeiro código claro e testado, depois seguro, e só então otimiz
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict` sem erros. `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- Testes com `pytest` (unitários em `tests/unit/`, integração em `tests/integracao/`), sem acessar a internet; cobertura medida (hoje 109 testes, 98%).
+- Testes com `pytest` (unitários em `tests/unit/`, integração em `tests/integracao/`), sem acessar a internet; cobertura medida (hoje 139 testes, 98%).
 - Mensagens pela biblioteca `logging`, nunca `print`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; a pessoa nunca vê stack trace (só com `--debug`).
 - Ambiente isolado com `uv` (`.venv`) e dependências fixadas em `uv.lock`.
 
@@ -53,8 +53,8 @@ O `pre-commit` (`.pre-commit-config.yaml`, já ativado) roda as mesmas checagens
 
 ## Situação atual (2026-12-15)
 
-- Fase 1 (Base) em andamento; o `jf.py buscar` da fase 2 já funciona. Próximo passo sugerido: `jf.py filtrar`.
-- Única pessoa cadastrada: a fictícia `teste-ficticio`. O perfilador e o `/setup` ainda não foram testados de verdade.
+- Fase 1 (Base) concluída; o `jf.py buscar` da fase 2 já funciona. Próximo passo sugerido: `jf.py filtrar`.
+- Pessoas cadastradas: só fictícias, `teste-ficticio` (ensino médio, CLT) e `teste-universitaria` (faculdade, estágio). As duas passaram pelo `/setup` completo.
 - Ajuste temporário ativo: limite de uma busca por dia desligado (ver Regras fixas).
 - Detalhes, pendências e decisões em aberto: seção 0 do plano.
 
@@ -76,7 +76,7 @@ O `pre-commit` (`.pre-commit-config.yaml`, já ativado) roda as mesmas checagens
 - Nunca digitar senha de plataforma nem contornar login, captcha ou bloqueio. Se um site pedir login, parar e avisar.
 - **Robô só onde não é proibido** (decisão do usuário em 2026-12-15). O robô de busca roda só nas plataformas cujos termos de uso não proíbem robôs, scraping ou acesso automatizado **e** cujo robots.txt não bloqueia a busca. Uso pessoal, não comercial. Limites de todo robô (seção 7.3 do plano): uma vez por dia, uma página por cargo, pausa de 5 s, sem login, sem endereços internos, reler o robots.txt antes de cada rodada, parar em 403/429/captcha. Nas plataformas que proíbem robô: só alertas por e-mail ou link colado pela pessoa. Plataforma nova só recebe robô depois de verificar termos e robots.txt e registrar na tabela do plano.
 - **TEMPORÁRIO (desde 2026-12-15): limite de uma busca por dia desligado** até o projeto ficar pronto, pela opção `limite_diario = false` em `[tool.jobfinder]` do `pyproject.toml`. O `jf.py buscar` avisa toda vez. Pausa de 5 s, robots.txt e paradas por bloqueio/captcha/login continuam valendo. **Religar (`limite_diario = true`) antes de usar com pessoas reais.**
-- **Pessoa fictícia de teste:** `pessoas/teste-ficticio/` (Teste Ficticio). Todos os dados são inventados e marcados como fictícios; serve só para testar o sistema. O `perfil.yml` e o `curriculo-base.md` foram escritos à mão; rodar `/setup` com ela gera novos. Nunca usar os dados dela para outra pessoa.
+- **Pessoas fictícias de teste:** `pessoas/teste-ficticio/` (ensino médio, CLT) e `pessoas/teste-universitaria/` (faculdade, estágio; currículo em PDF). Todos os dados são inventados e marcados como fictícios, inclusive as respostas às perguntas; servem só para testar o sistema. Nunca usar os dados delas para outra pessoa.
 - Registrar a fonte (URL) e a data de coleta de cada vaga.
 - Vaga ambígua (ex.: "remoto" só no título) recebe o status "verificar" e nunca recebe nota A.
 - **Requisito incerto: perguntar antes de julgar.** Se a vaga pede algo (ferramenta, experiência, curso, habilidade) que não está em `curriculo-base.md`, em `respostas.md` nem em `perfil.yml` da pessoa, não descartar a vaga e não dar nota por causa disso. A pessoa pode ter esquecido de colocar. A vaga fica com o status "perguntar", e o agente principal faz uma única pergunta por requisito, agrupando as vagas. Isso não vale para o que a pessoa já disse que não tem (`requisitos_que_nao_tem`).
@@ -87,8 +87,8 @@ O `pre-commit` (`.pre-commit-config.yaml`, já ativado) roda as mesmas checagens
 | Arquivo | Quem escreve |
 |---|---|
 | `info.yml` | `jf.py novo` |
-| `entrada/` | a pessoa (currículo original, formulário respondido); `jf.py curriculo` (`curriculo.txt`); `jf.py formulario` (`formulario.md`); perfilador (`analise.md`); agente principal (`respostas.md`) |
-| `perfil.yml` | `jf.py preferencias` (parte fixa: contrato, modalidade, cidades, nível, salário, idiomas, palavras eliminatórias); perfilador (habilidades e `requisitos_que_nao_tem`), seguindo `modelos/perfil-modelo.yml` |
+| `entrada/` | a pessoa (currículo original, formulário respondido); `jf.py curriculo` (`curriculo.txt`); `jf.py formulario` (`formulario.md`); perfilador (`analise.md`, `habilidades.yml`); `jf.py preferencias` e agente principal (`respostas.md`, sempre acrescentando, nunca apagando) |
+| `perfil.yml` | só `jf.py preferencias`: parte fixa (cargos, contrato, modalidade, cidades, nível, salário, escolaridade, idiomas, horários, contato, palavras eliminatórias) vinda do formulário, mais `palavras_chave`, `requisitos_que_nao_tem` e `pendencias` vindas de `entrada/habilidades.yml` (gravado pelo perfilador); segue `modelos/perfil-modelo.yml` |
 | `curriculo-base.md` | perfilador |
 | `vagas/bruto/<fonte>.json`, `vagas/bruto/controle.json` | `jf.py buscar` (um arquivo por fonte; o controle guarda a última rodada e os bloqueios) |
 | `vagas/candidatas.json` | `jf.py filtrar` |
@@ -101,13 +101,11 @@ O `pre-commit` (`.pre-commit-config.yaml`, já ativado) roda as mesmas checagens
 
 Agentes e scripts se comunicam por arquivos: um grava e o seguinte lê. Dois agentes nunca escrevem no mesmo arquivo.
 
-**Situação atual:** enquanto `jf.py formulario` e `jf.py preferencias` não existirem, o perfilador grava o `perfil.yml` inteiro (como no `/setup` de hoje).
-
 ## Agentes de IA (`.claude/agents/`)
 
 | Agente | Função | Situação |
 |---|---|---|
-| perfilador | lê currículo e respostas, aponta lacunas, grava `curriculo-base.md` e habilidades | pronto |
+| perfilador | lê currículo, perfil e respostas, aponta lacunas, grava `curriculo-base.md` e `entrada/habilidades.yml` (nunca o `perfil.yml`) | pronto |
 | leitor-vagas | só para vagas que passaram nos filtros do script: extrai requisitos (tem / não tem / incerto, com nomes padronizados), julga cargo (0 a 30) e clareza (0 a 10), marca empresa identificada, modalidade ambígua e golpe sutil | a fazer |
 | redator | escreve `curriculo.md` e `mensagem.md` para UMA vaga | a fazer |
 | revisor (opcional) | só o que o script não pega: exagero ou mudança de sentido. Não tem Write | a fazer |
@@ -122,11 +120,11 @@ Os antigos agentes "buscador" e "triador" não existem mais: viraram scripts.
 | `python jf.py lista` | mostra as pessoas e a etapa de cada uma | pronto |
 | `python jf.py usar <id>` | troca a pessoa ativa | pronto |
 | `python jf.py ativa` | mostra a pessoa ativa, a pasta e a etapa | pronto |
-| `python jf.py curriculo` | encontra o currículo e converte para texto | pronto para DOCX; falta PDF (pypdf) |
+| `python jf.py curriculo` | encontra o currículo e converte DOCX e PDF para texto (PDF escaneado vai direto para a IA) | pronto |
 | `python jf.py validar` | confere o `perfil.yml` | pronto |
 | `python jf.py resumo` | mostra o perfil em linguagem simples | pronto |
-| `python jf.py formulario` | gera o formulário fixo do setup | a fazer |
-| `python jf.py preferencias` | grava a parte fixa do `perfil.yml` a partir do formulário | a fazer |
+| `python jf.py formulario [--refazer]` | gera `entrada/formulario.md`, já preenchido com o perfil e o óbvio do currículo | pronto |
+| `python jf.py preferencias` | lê o formulário e grava o `perfil.yml` (junta `entrada/habilidades.yml`); pergunta 8 vai para `respostas.md` | pronto |
 | `python jf.py buscar [fonte]` | robô da Gupy e da 99jobs para os cargos desejados; grava `bruto/<fonte>.json` e atualiza `vagas.csv`. Teste sem pessoa: `--teste "cargo" --saida <pasta>` (fora de `pessoas/`) | pronto |
 | `python jf.py filtrar` | deduplica e aplica os filtros objetivos | a fazer |
 | `python jf.py nota` | soma a nota A–D e agrupa perguntas | a fazer |
@@ -150,6 +148,6 @@ Cada fonte é um módulo em `src/jobfinder/infra/fontes/`. Detalhes na seção 7
 ## Comandos
 
 - `/pessoa`: lista, cadastra (`/pessoa nova Nome`) ou troca (`/pessoa <id>`) a pessoa ativa.
-- `/setup [id]`: lê o currículo, faz as perguntas e gera `perfil.yml` e `curriculo-base.md`.
+- `/setup [id]`: currículo → formulário (`formulario` + `preferencias`) → perfilador (análise, perguntas, geração) → `preferencias` de novo → `validar` e `resumo`.
 - `/triar`, `/apply`, `/interview`, `/followup`: fases seguintes (ainda não implementados). A busca (`jf.py buscar` + `filtrar`) é por script e não precisa de comando de IA.
 - Login por pessoa (site próprio): proposta da seção 12 do plano, ainda a decidir.

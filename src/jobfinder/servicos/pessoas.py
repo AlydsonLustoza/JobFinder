@@ -1,5 +1,6 @@
 """Casos de uso das pessoas: cadastrar, listar, trocar a ativa, ver perfil e currículo."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -32,6 +33,7 @@ def etapa_de(repo: RepositorioPessoas, pessoa: Pessoa) -> str:
         SituacaoDaPasta(
             tem_perfil=repo.existe(pessoa, "perfil.yml"),
             tem_curriculo_base=repo.existe(pessoa, "curriculo-base.md"),
+            tem_formulario=repo.existe(pessoa, "entrada/formulario.md"),
             tem_lista_de_vagas=repo.existe(pessoa, "vagas/vagas.csv"),
             tem_curriculo_enviado=bool(repo.curriculos(pessoa)),
         )
@@ -77,10 +79,23 @@ def resumo(repo: RepositorioPessoas, pessoa: Pessoa) -> list[str]:
     return linhas_do_resumo(exigir_perfil(repo, pessoa))
 
 
+@dataclass(frozen=True, slots=True)
+class CurriculoPreparado:
+    caminho: Path  # o arquivo que a IA deve ler
+    aviso: str | None = None
+
+
+# Menos letras que isso num PDF quer dizer que ele é uma imagem (escaneado ou foto).
+MINIMO_DE_LETRAS_NO_PDF = 200
+
+
 def preparar_curriculo(
-    repo: RepositorioPessoas, pessoa: Pessoa, converter_docx: ConversorDeDocumento
-) -> Path:
-    """Acha o currículo da pessoa; se for DOCX, converte para entrada/curriculo.txt."""
+    repo: RepositorioPessoas, pessoa: Pessoa, conversores: Mapping[str, ConversorDeDocumento]
+) -> CurriculoPreparado:
+    """Acha o currículo da pessoa; DOCX e PDF viram entrada/curriculo.txt.
+
+    ``conversores`` liga a extensão (ex.: ".pdf") à função que extrai o texto.
+    PDF sem texto (escaneado) não é convertido: a IA lê o próprio PDF."""
     achados = repo.curriculos(pessoa)
     if not achados:
         raise CurriculoNaoEncontrado(
@@ -92,8 +107,15 @@ def preparar_curriculo(
             f"Há mais de um currículo. Deixe só um em entrada/ ou pergunte qual usar:\n{nomes}"
         )
     cv = achados[0]
-    if cv.suffix.lower() == ".docx":
-        destino = cv.parent / "curriculo.txt"
-        converter_docx(cv, destino)
-        return destino
-    return cv
+    converter = conversores.get(cv.suffix.lower())
+    if converter is None:
+        return CurriculoPreparado(cv)
+    texto = converter(cv)
+    if cv.suffix.lower() == ".pdf" and len("".join(texto.split())) < MINIMO_DE_LETRAS_NO_PDF:
+        return CurriculoPreparado(
+            cv,
+            "O PDF parece ser uma imagem (escaneado ou foto), sem texto para copiar. "
+            "A IA vai ler o PDF diretamente; confira com atenção o que ela extrair.",
+        )
+    repo.gravar_texto(pessoa, "entrada/curriculo.txt", texto)
+    return CurriculoPreparado(pessoa.pasta / "entrada" / "curriculo.txt")

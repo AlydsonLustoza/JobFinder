@@ -4,7 +4,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from jobfinder.dominio.erros import PessoaNaoEncontrada
+import yaml
+
+from jobfinder.dominio.erros import EntradaInvalida, PessoaNaoEncontrada
 from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.infra.arquivos import gravar_texto_atomico, gravar_yaml, ler_yaml
 
@@ -74,4 +76,28 @@ class RepositorioPessoasArquivos:
         )
 
     def existe(self, pessoa: Pessoa, relativo: str) -> bool:
-        return (pessoa.pasta / relativo).exists()
+        return self._arquivo(pessoa, relativo).exists()
+
+    def _arquivo(self, pessoa: Pessoa, relativo: str) -> Path:
+        pasta = pessoa.pasta.resolve()
+        caminho = (pasta / relativo).resolve()
+        # Defesa: nenhum caminho pode sair da pasta da própria pessoa.
+        if pasta not in caminho.parents:
+            raise EntradaInvalida(f"Caminho fora da pasta da pessoa: {relativo!r}.")
+        return caminho
+
+    def ler_texto(self, pessoa: Pessoa, relativo: str) -> str | None:
+        caminho = self._arquivo(pessoa, relativo)
+        return caminho.read_text(encoding="utf-8-sig") if caminho.exists() else None
+
+    def gravar_texto(self, pessoa: Pessoa, relativo: str, texto: str) -> None:
+        gravar_texto_atomico(self._arquivo(pessoa, relativo), texto)
+
+    def ler_yaml(self, pessoa: Pessoa, relativo: str) -> dict[str, Any] | None:
+        try:
+            return ler_yaml(self._arquivo(pessoa, relativo))
+        except (ValueError, yaml.YAMLError) as e:
+            raise EntradaInvalida(f"O arquivo {relativo} está com o formato errado: {e}") from e
+
+    def gravar_perfil(self, pessoa: Pessoa, perfil: dict[str, Any]) -> None:
+        gravar_yaml(self._arquivo(pessoa, "perfil.yml"), perfil)

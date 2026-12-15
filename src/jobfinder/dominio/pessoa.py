@@ -23,6 +23,7 @@ class SituacaoDaPasta:
     tem_curriculo_base: bool
     tem_lista_de_vagas: bool
     tem_curriculo_enviado: bool
+    tem_formulario: bool = False
 
 
 def etapa(situacao: SituacaoDaPasta) -> str:
@@ -30,6 +31,10 @@ def etapa(situacao: SituacaoDaPasta) -> str:
         if situacao.tem_lista_de_vagas:
             return "perfil pronto, com vagas"
         return "perfil pronto, falta buscar vagas (jf.py buscar)"
+    if situacao.tem_perfil:
+        return "preferências gravadas, falta terminar o /setup (perfilador)"
+    if situacao.tem_formulario:
+        return "formulário gerado, falta responder e rodar jf.py preferencias"
     if situacao.tem_curriculo_enviado:
         return "currículo enviado, falta rodar /setup"
     return "falta colocar o currículo em entrada/"

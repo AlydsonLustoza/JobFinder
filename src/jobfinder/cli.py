@@ -5,7 +5,9 @@ Uso:
   jf lista                         mostra as pessoas e a etapa de cada uma
   jf usar <id>                     escolhe a pessoa ativa (aceita o começo do id)
   jf ativa                         mostra a pessoa ativa (sai com erro se não houver)
-  jf curriculo                     encontra o currículo; converte DOCX para texto
+  jf curriculo                     encontra o currículo; converte DOCX e PDF para texto
+  jf formulario [--refazer]        gera entrada/formulario.md (perguntas fixas do setup)
+  jf preferencias                  lê o formulário respondido e grava a parte fixa do perfil.yml
   jf validar                       confere o perfil.yml (sai com erro 1 se houver ERRO)
   jf resumo                        mostra o perfil em linguagem simples
   jf buscar [fonte ...]            busca vagas para os cargos desejados e atualiza vagas/vagas.csv
@@ -26,12 +28,13 @@ from pathlib import Path
 from jobfinder.dominio.erros import EntradaInvalida, ErroJobFinder
 from jobfinder.dominio.perfil import cargos_desejados
 from jobfinder.infra.armazem_vagas import ArmazemVagasArquivos
+from jobfinder.infra.arquivos import ler_yaml
 from jobfinder.infra.configuracao import ler_configuracao
-from jobfinder.infra.documentos import docx_para_texto
+from jobfinder.infra.documentos import docx_para_texto, pdf_para_texto
 from jobfinder.infra.fontes import criar_fontes
 from jobfinder.infra.navegador import NavegadorEducado, criar_sessao
 from jobfinder.infra.repositorio_pessoas import RepositorioPessoasArquivos
-from jobfinder.servicos import busca, pessoas
+from jobfinder.servicos import busca, pessoas, setup
 
 log = logging.getLogger("jobfinder")
 SAIDA_OK, SAIDA_ERRO, SAIDA_INESPERADA = 0, 1, 2
@@ -114,8 +117,36 @@ def _ativa(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
 
 def _curriculo(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     pessoa = pessoas.exigir_ativa(repo)
-    caminho = pessoas.preparar_curriculo(repo, pessoa, docx_para_texto)
-    log.info("%s", caminho.relative_to(repo.raiz).as_posix())
+    preparado = pessoas.preparar_curriculo(repo, pessoa, {".docx": docx_para_texto, ".pdf": pdf_para_texto})
+    log.info("%s", preparado.caminho.relative_to(repo.raiz).as_posix())
+    if preparado.aviso:
+        log.warning("Atenção: %s", preparado.aviso)
+    return SAIDA_OK
+
+
+def _formulario(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    log.info("Pessoa: %s", pessoa.nome)
+    relativo = setup.gerar_formulario(repo, pessoa, refazer=args.refazer)
+    log.info("Formulário gravado: pessoas/%s/%s", pessoa.id, relativo)
+    log.info("Próximo passo: a pessoa abre o arquivo, responde, salva, e depois: python jf.py preferencias")
+    return SAIDA_OK
+
+
+def _preferencias(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = pessoas.exigir_ativa(repo)
+    log.info("Pessoa: %s", pessoa.nome)
+    modelo = ler_yaml(repo.raiz / "modelos" / "perfil-modelo.yml")
+    if modelo is None:
+        raise EntradaInvalida("Não encontrei modelos/perfil-modelo.yml na raiz do projeto.")
+    resultado = setup.gravar_preferencias(repo, pessoa, modelo, date.today())
+    log.info("Perfil gravado: pessoas/%s/perfil.yml", pessoa.id)
+    if resultado.usou_habilidades:
+        log.info("  habilidades do perfilador incluídas (entrada/habilidades.yml)")
+    if resultado.respostas_gravadas:
+        log.info("  resposta da pergunta 8 guardada em entrada/respostas.md")
+    for aviso in resultado.validacao.avisos:
+        log.info("  AVISO: %s", aviso)
     return SAIDA_OK
 
 
@@ -223,7 +254,10 @@ def _parser() -> argparse.ArgumentParser:
     comando("lista", _lista, "mostra as pessoas e a etapa de cada uma")
     comando("usar", _usar, "escolhe a pessoa ativa").add_argument("termo", nargs="+")
     comando("ativa", _ativa, "mostra a pessoa ativa")
-    comando("curriculo", _curriculo, "encontra o currículo e converte DOCX para texto")
+    comando("curriculo", _curriculo, "encontra o currículo e converte DOCX e PDF para texto")
+    f = comando("formulario", _formulario, "gera o formulário fixo do setup")
+    f.add_argument("--refazer", action="store_true", help="gera de novo, apagando as respostas")
+    comando("preferencias", _preferencias, "grava a parte fixa do perfil.yml a partir do formulário")
     comando("validar", _validar, "confere o perfil.yml")
     comando("resumo", _resumo, "mostra o perfil em linguagem simples")
     b = comando("buscar", _buscar, "busca vagas nas plataformas que não proíbem robôs")
