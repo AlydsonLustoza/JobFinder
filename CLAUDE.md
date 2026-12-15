@@ -1,6 +1,6 @@
 # JobFinder: busca de emprego assistida, para várias pessoas
 
-Sistema que lê o currículo de uma pessoa, busca vagas e gera currículos e mensagens ajustados para cada vaga. Várias pessoas podem usar o sistema, cada uma com a própria escolaridade, os próprios cargos desejados e os próprios filtros. O plano completo (v4) está em `PLANO-busca-emprego.md`.
+Sistema que lê o currículo de uma pessoa, busca vagas e gera currículos e mensagens ajustados para cada vaga. Várias pessoas podem usar o sistema, cada uma com a própria escolaridade, os próprios cargos desejados e os próprios filtros. O plano completo (v4) está em `PLANO-busca-emprego.md`; a seção 0 dele mostra a situação atual de cada fase.
 
 ## Script primeiro, IA só onde for preciso (muito importante)
 
@@ -25,7 +25,7 @@ Prioridade: primeiro código claro e testado, depois seguro, e só então otimiz
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict` sem erros. `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- Testes com `pytest` (unitários em `tests/unit/`, integração em `tests/integracao/`), sem acessar a internet; cobertura medida (hoje 99%).
+- Testes com `pytest` (unitários em `tests/unit/`, integração em `tests/integracao/`), sem acessar a internet; cobertura medida (hoje 109 testes, 98%).
 - Mensagens pela biblioteca `logging`, nunca `print`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; a pessoa nunca vê stack trace (só com `--debug`).
 - Ambiente isolado com `uv` (`.venv`) e dependências fixadas em `uv.lock`.
 
@@ -44,7 +44,19 @@ python -m uv run pytest
 python -m uv run bandit -q -c pyproject.toml -r src
 python -m uv run pip-audit
 ```
-O `pre-commit` (`.pre-commit-config.yaml`) roda as mesmas checagens antes de cada commit, quando o projeto estiver no git.
+O `pre-commit` (`.pre-commit-config.yaml`, já ativado) roda as mesmas checagens antes de cada commit.
+
+**Git e GitHub**
+- Repositório privado: https://github.com/AlydsonLustoza/JobFinder (branch `main`). GitHub CLI (`gh`) instalado e logado.
+- Commit e push só quando o usuário pedir. Nunca pular o pre-commit (`--no-verify`).
+- `pessoas/`, `.pessoa-ativa`, `.env` e `.venv` nunca vão para o git (`.gitignore`). Antes de cada commit, conferir que nenhum dado pessoal ou segredo entrou.
+
+## Situação atual (2026-12-15)
+
+- Fase 1 (Base) em andamento; o `jf.py buscar` da fase 2 já funciona. Próximo passo sugerido: `jf.py filtrar`.
+- Única pessoa cadastrada: a fictícia `teste-ficticio`. O perfilador e o `/setup` ainda não foram testados de verdade.
+- Ajuste temporário ativo: limite de uma busca por dia desligado (ver Regras fixas).
+- Detalhes, pendências e decisões em aberto: seção 0 do plano.
 
 ## Uma pessoa por vez (muito importante)
 

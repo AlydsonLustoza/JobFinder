@@ -6,6 +6,34 @@ O sistema atende várias pessoas, cada uma com a própria escolaridade, os próp
 
 **Mudança da v3 para a v4:** a IA passa a ser usada só quando é estritamente necessária (entender texto livre ou escrever). Tudo o que é regra fixa, conta, cópia de dados ou organização de arquivos vai para scripts Python, que dão sempre o mesmo resultado, não gastam tokens e podem rodar sozinhos (ex.: busca diária agendada). Os agentes "buscador" e "triador" deixam de existir como agentes de IA.
 
+## 0. Situação atual (atualizada em 2026-12-15)
+
+**Fase em andamento: 1 (Base), com a busca da fase 2 já funcionando.**
+
+| Fase | Pronto | Falta |
+|---|---|---|
+| 1. Base | `jf.py` `novo`, `lista`, `usar`, `ativa`, `validar`, `resumo`, `curriculo` (DOCX, MD, TXT); `/pessoa`, `/setup` e o agente perfilador; pessoa fictícia de teste | `curriculo` com PDF; `formulario` e `preferencias`; rodar `/setup` de verdade (perfilador nunca foi testado); teste com 2 pessoas de perfis diferentes |
+| 2. Busca | `jf.py buscar` com robôs da Gupy e da 99jobs; lista em `vagas.csv` | `filtrar`; link colado; alertas por e-mail; conferir 20 vagas à mão |
+| 3. Leitura e nota | — | agente leitor-vagas, `jf.py nota`, `/triar` |
+| 4. Candidatura | — | `preparar`, redator, `conferir` (com LanguageTool), `docx`, revisor, `/apply` |
+| 5. Rotina | — | `pendentes`, `/interview`, `/followup`, busca diária agendada |
+| 6. Login | — | a decidir (seção 12) |
+
+**Código e ferramentas**
+- Pacote `src/jobfinder/` em camadas (domínio, serviços, infra), seguindo os padrões de código do `CLAUDE.md`.
+- Checagens: ruff e mypy (estrito) sem avisos; 109 testes com pytest, cobertura de 98%; bandit e pip-audit sem problemas.
+- Ambiente com `uv` (`.venv` e `uv.lock`). Java Temurin 21 e LanguageTool instalados (uso previsto na fase 4).
+- **Git e GitHub:** repositório privado `AlydsonLustoza/JobFinder`, branch `main`, primeiro commit enviado em 2026-12-15. O `pre-commit` roda as checagens antes de cada commit. A pasta `pessoas/` nunca vai para o git.
+
+**Pessoas:** só a pessoa fictícia `teste-ficticio` (dados inventados; perfil e currículo base escritos à mão). Busca real em 2026-12-15: 36 vagas da Gupy e 41 da 99jobs, sem filtro nem nota.
+
+**Ajustes temporários (desfazer antes de usar com pessoas reais)**
+- Limite de uma busca por dia desligado (`[tool.jobfinder] limite_diario = false` no `pyproject.toml`).
+
+**Decisões em aberto:** ler a descrição das vagas da 99jobs (decidir com o `filtrar`); confirmar se Gupy, 99jobs e Catho têm alerta por e-mail; login por pessoa (seção 12).
+
+**Próximo passo sugerido:** `jf.py filtrar` (fase 2), testado com as 77 vagas da pessoa fictícia; depois rodar `/setup` com ela para testar o perfilador.
+
 ## 1. Princípio: script primeiro, IA só onde for preciso
 
 Use **script** quando a tarefa:
@@ -68,7 +96,7 @@ Todos os comandos trabalham com a pessoa ativa (seção 4.1). Os caminhos são r
 |---|---|---|
 | Pessoas e pastas | cadastrar, listar, trocar, mostrar a pessoa ativa | nada |
 | Setup | converter PDF/DOCX em texto; gerar e ler o formulário fixo; gravar as preferências no `perfil.yml`; validar | ler o currículo, apontar lacunas, escrever o `curriculo-base.md` e as listas de habilidades |
-| Busca | APIs públicas das fontes (se os termos de uso permitirem); leitura dos e-mails de alerta; registrar URL e data de coleta | só para fonte sem acesso organizado, e só se valer o custo |
+| Busca | robôs nas plataformas que não proíbem robô (Gupy e 99jobs; nenhuma tem API pública); leitura dos e-mails de alerta; link colado; registrar URL e data de coleta | nada |
 | Triagem | deduplicar; descartar por data, palavras eliminatórias, cargos descartados, salário numérico, contrato e modalidade (quando vêm em campo próprio), sinais óbvios de golpe; somar a nota; agrupar perguntas; gravar os CSVs | extrair requisitos do texto livre; classificar tem / não tem / incerto; julgar compatibilidade do cargo; marcar "remoto" ambíguo |
 | Candidatura | criar pasta e `vaga.md`; conferir 1 página, empresa e cargo na mensagem, palavras-chave; **checar se toda data, empresa e ferramenta do texto existe no currículo base**; gerar o DOCX | escrever currículo e mensagem; revisão opcional de sentido (exageros) |
 | Acompanhamento | atualizar `acompanhamento.md`; listar candidaturas sem resposta há mais de X dias; agendar a busca diária no Agendador de Tarefas do Windows | textos de follow-up e preparação para entrevista |
@@ -99,7 +127,9 @@ Regra: a IA só usa o que estiver no currículo ou nas respostas. Se faltar info
 
 ```
 JobFinder/
-├── CLAUDE.md                  # regras fixas
+├── CLAUDE.md                  # regras fixas e padrões de código
+├── README.md                  # apresentação no GitHub
+├── .gitignore  .gitattributes # pessoas/, .env e .venv ficam fora do git
 ├── pyproject.toml  uv.lock    # projeto, dependências fixadas (uv) e config de ruff/mypy/pytest/bandit
 ├── .pre-commit-config.yaml    # checagens automáticas antes de cada commit
 ├── jf.py                      # atalho: python jf.py <comando> (chama src/jobfinder/cli.py)
@@ -163,6 +193,7 @@ As regras ficam no próprio `CLAUDE.md`, para não haver duas versões. Resumo: 
 | `curriculo` | encontra o currículo e converte DOCX para texto |
 | `validar` | confere campos e valores do `perfil.yml` |
 | `resumo` | mostra o perfil em linguagem simples |
+| `buscar [fonte]` | robôs da Gupy e da 99jobs (detalhes na seção 7.3) |
 
 ### 7.2 Novos
 
@@ -188,7 +219,7 @@ Verificação feita em 2026-12-15: nenhuma plataforma tem API pública de vagas 
 | Plataforma | Termos de uso | robots.txt | Alerta por e-mail | Robô? |
 |---|---|---|---|---|
 | **Gupy** | proíbem "agregar, copiar ou duplicar" (01/07/2026); não falam de robôs | libera tudo | a confirmar | **sim**, com os limites abaixo |
-| **99jobs** | proíbem "copiar ou duplicar" e uso comercial sem autorização; não falam de robôs | sem regras | a confirmar | **sim**, com os limites abaixo (a página de busca ainda precisa ser estudada) |
+| **99jobs** | proíbem "copiar ou duplicar" e uso comercial sem autorização; não falam de robôs | sem regras | a confirmar | **sim**, com os limites abaixo |
 | InfoJobs | **proíbem robôs e scripts de forma explícita** (23/04/2025) | libera a busca | sim | não: alertas por e-mail + link colado |
 | Indeed | **proíbem scraping, bots e atividades automatizadas** (01/04/2026; conferido no texto completo) | libera parte da busca | sim | não: alertas por e-mail + link colado |
 | Vagas.com | proíbem reproduzir conteúdo e usar programas que interfiram no site (01/07/2026) | **bloqueia a busca** | sim | não: alertas por e-mail + link colado |
@@ -211,7 +242,7 @@ Observação: Gupy e 99jobs proíbem "copiar ou duplicar" conteúdo, sem falar d
 
 **Detalhe da 99jobs:** a página `www.99jobs.com/opportunities/filtered_search?search[term]=<termo>` traz cartões (`<a class="opportunity-card">`, cerca de 20 a 25 por página) com título, nível, modalidade, cidade/UF e empresa. **Não traz descrição, contrato nem data de publicação.** Quando o título vem cortado, o robô usa o título do endereço (sem acentos). A descrição terá de ser lida na página da vaga, só para as vagas que passarem nos filtros (a decidir quando `jf.py filtrar` for feito).
 
-**Implementado em 2026-12-15** (`src/jobfinder/infra/navegador.py`, `infra/fontes/gupy.py`, `infra/fontes/n99jobs.py`, `servicos/busca.py`, `infra/armazem_vagas.py`). Teste com "auxiliar administrativo": 12 vagas da Gupy e 20 da 99jobs. Travas testadas com respostas simuladas: robots.txt proibindo, erro 429, captcha e pedido de login.
+**Implementado em 2026-12-15** (`src/jobfinder/infra/navegador.py`, `infra/fontes/gupy.py`, `infra/fontes/n99jobs.py`, `servicos/busca.py`, `infra/armazem_vagas.py`). Teste com "auxiliar administrativo": 12 vagas da Gupy e 20 da 99jobs. Travas testadas com respostas simuladas: robots.txt proibindo, erro 429, captcha e pedido de login. Com a pessoa fictícia (3 cargos): 36 vagas da Gupy e 41 da 99jobs.
 
 **Link colado:** em qualquer plataforma, inclusive nas que proíbem robô, a pessoa pode colar o link de uma vaga que achou navegando; o script lê só aquela página, uma vez.
 
@@ -360,8 +391,8 @@ Terminar e testar o fluxo por scripts (fases 1 a 4) primeiro. O site com login e
 
 ## 13. Fases de implementação
 
-1. **Base.** Estrutura de pastas, `CLAUDE.md`, `jf.py`, `/pessoa`, perfilador e `/setup`. Novos: `curriculo` com PDF, `formulario`, `preferencias`. Teste: 2 pessoas com perfis bem diferentes (ex.: ensino médio procurando CLT remoto e universitário procurando estágio híbrido); cada `perfil.yml` passa no `jf.py validar` sem misturar dados.
-2. **Busca por script.** `jf.py buscar` com a Gupy pela página de busca (limites da seção 7.3), link colado e alertas por e-mail. `jf.py filtrar`. Conferir manualmente 20 vagas.
+1. **Base** (em andamento; ver seção 0). Estrutura de pastas, `CLAUDE.md`, `jf.py`, `/pessoa`, perfilador e `/setup`. Novos: `curriculo` com PDF, `formulario`, `preferencias`. Teste: 2 pessoas com perfis bem diferentes (ex.: ensino médio procurando CLT remoto e universitário procurando estágio híbrido); cada `perfil.yml` passa no `jf.py validar` sem misturar dados.
+2. **Busca por script.** `jf.py buscar` com a Gupy e a 99jobs pela página de busca (limites da seção 7.3; **pronto**), link colado e alertas por e-mail. `jf.py filtrar`. Conferir manualmente 20 vagas.
 3. **Leitura e nota.** leitor-vagas + `jf.py nota`. Ajustar até que 80% das vagas A e B passem na conferência manual, sem nenhum golpe.
 4. **Candidatura.** `preparar`, redator, `conferir`, `docx`, revisor opcional, para 2 vagas.
 5. **Rotina.** Mais fontes, `pendentes`, `/interview`, `/followup`. Agendar a busca diária no Windows.
