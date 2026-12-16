@@ -1,4 +1,4 @@
-"""Caso de uso: rodada de busca de vagas (seção 7.3 do plano) e atualização de vagas.csv."""
+"""Caso de uso: rodada de busca de vagas (seção 6 do plano) e atualização de vagas.csv."""
 
 import logging
 from collections.abc import Callable, Mapping, Sequence

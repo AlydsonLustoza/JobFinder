@@ -1,5 +1,5 @@
 """Robôs de busca de vagas. Só entram aqui plataformas que não proíbem robôs
-(termos de uso e robots.txt conferidos; tabela na seção 7.3 do plano)."""
+(termos de uso e robots.txt conferidos; tabela na seção 6 do plano)."""
 
 from jobfinder.contratos import FonteDeVagas
 from jobfinder.infra.fontes.gupy import FonteGupy

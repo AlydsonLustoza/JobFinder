@@ -1,4 +1,4 @@
-"""Navegador educado usado pelos robôs (limites da seção 7.3 do plano):
+"""Navegador educado usado pelos robôs (limites da seção 6 do plano):
 confere o robots.txt, faz pausa entre requisições, nunca faz login e para em 403/429/captcha."""
 
 import logging
