@@ -25,7 +25,7 @@ Prioridade: código claro e testado, depois seguro, e só então otimizar o que 
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict`, `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 497 testes, 98%).
+- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 515 testes, 98%).
 - Mensagens pela biblioteca `logging`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; stack trace só com `--debug`.
 - Ambiente isolado com `uv` (`.venv`), dependências fixadas em `uv.lock`.
 
@@ -76,7 +76,7 @@ python -m uv run pip-audit
 - Registrar a fonte (URL) e a data de coleta de cada vaga.
 - Vaga ambígua (ex.: "remoto" só no título) fica "verificar" e nunca recebe nota A.
 - **Requisito incerto: perguntar antes de julgar.** O que a vaga pede e não está no currículo base, nas respostas nem no perfil não descarta nem baixa a nota: a vaga fica "perguntar", e o agente principal faz uma pergunta por requisito, agrupando as vagas. Não vale para `requisitos_que_nao_tem`.
-- Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; nível igual ou maior atende ao pedido; sem metade dos requisitos obrigatórios, no máximo nota C; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não é PcD; quem pede vagas afirmativas (`vagas_afirmativas`) recebe só vagas abertas a PcD; currículo sem limite de páginas, DOCX em Times New Roman.
+- Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; curso de formação pedido pela vaga é comparado pelo script com o curso do perfil (outro curso = "não tem"); nível igual ou maior atende ao pedido; sem metade dos requisitos obrigatórios, no máximo nota C; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não é PcD; quem pede vagas afirmativas (`vagas_afirmativas`) recebe só vagas abertas a PcD; currículo sem limite de páginas, DOCX em Times New Roman.
 - Correção de português: LanguageTool local (`language_tool_python`, `pt-BR`, Java no PATH ou `JAVA_HOME`). Nunca o serviço online.
 
 ## Arquivos de cada pessoa (`pessoas/<id>/`) e quem escreve neles

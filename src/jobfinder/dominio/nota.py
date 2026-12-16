@@ -226,12 +226,64 @@ def nome_do_arquivo(vaga_id: str) -> str:
 # ---- o que a pessoa tem e não tem -------------------------------------------------------------------------
 
 
+# Curso de faculdade ou técnico pedido pela vaga ("Cursando Psicologia", "Graduação em Administração ou
+# Economia"). "Curso de Excel" não entra: é curso livre, não formação.
+_CURSO_PEDIDO = re.compile(
+    r"\b(?:cursando|graduacao(?: completa| em andamento)? em|graduad[oa]s? em|graduand[oa]s? (?:em|de)|"
+    r"formacao(?: superior| academica| tecnica)? em|formad[oa]s? em|bacharel(?:ado)? em|licenciatura em|"
+    r"tecnologo em|tecnico em|superior(?: completo| incompleto| cursando)? em|ensino superior em|"
+    r"estudantes? de|estudando)\s+(.+)"
+)
+_AFINS = re.compile(r"\b(?:afins?|correlat[oa]s?|relacionad[oa]s?|similar(?:es)?|outr[oa]s? cursos?)\b")
+_SEPARA_CURSOS = re.compile(r"\s*(?:,|/|;|\bou\b|\be\b)\s*")
+_DE_LIGACAO = frozenset({"de", "do", "da", "dos", "das", "em", "e"})
+# Não são nomes de curso: escolaridade em geral (vai em "exige", não aqui).
+_GENERICOS = re.compile(
+    r"^(?:o |a )?(?:ensino|nivel|curso|faculdade|graduacao|superior|tecnico|qualquer|uma? |area)"
+)
+
+
+def cursos_pedidos(requisito: str) -> tuple[list[str], bool]:
+    """(cursos que o requisito nomeia, normalizados; aceita "áreas afins"?). Lista vazia = não é curso."""
+    achado = _CURSO_PEDIDO.search(normalizar(requisito))
+    if not achado:
+        return [], False
+    resto = achado.group(1)
+    afins = bool(_AFINS.search(resto))
+    cursos = [c.strip() for c in _SEPARA_CURSOS.split(_AFINS.sub(" ", resto))]
+    return [c for c in cursos if c and c not in _DE_LIGACAO and not _GENERICOS.match(c)], afins
+
+
+def _palavras_do_curso(curso: str) -> set[str]:
+    return {p for p in curso.split() if p not in _DE_LIGACAO}
+
+
+def _mesmo_curso(pedido: str, da_pessoa: str) -> bool:
+    """'administracao' e 'administracao de empresas' são o mesmo curso; 'psicologia' e 'administracao' não."""
+    a, b = _palavras_do_curso(pedido), _palavras_do_curso(da_pessoa)
+    return bool(a) and bool(b) and (a <= b or b <= a)
+
+
 @dataclass(frozen=True, slots=True)
 class Saberes:
-    """O que a pessoa já disse ter ou não ter (nomes normalizados). Vale mais que a leitura da IA."""
+    """O que a pessoa já disse ter ou não ter (nomes normalizados). Vale mais que a leitura da IA.
+    ``curso``: o curso da pessoa (escolaridade.curso do perfil, normalizado; "" = não informou)."""
 
     tem: frozenset[str] = frozenset()
     nao_tem: frozenset[str] = frozenset()
+    curso: str = ""
+
+    def situacao_do_curso(self, requisito: Requisito) -> Situacao | None:
+        """Curso pedido pela vaga contra o curso do perfil, sem IA: o mesmo curso = tem; outro curso =
+        não tem, mas só quando a IA não achou o curso no currículo base (a pessoa pode ter um técnico
+        além da faculdade). None (vale a IA) se o requisito não nomeia curso, se o perfil não diz o curso
+        ou se a vaga aceita áreas afins e o curso da pessoa não está na lista."""
+        cursos, afins = cursos_pedidos(requisito.nome)
+        if not cursos or not self.curso:
+            return None
+        if any(_mesmo_curso(c, self.curso) for c in cursos):
+            return "tem"
+        return None if afins or requisito.situacao == "tem" else "nao_tem"
 
     def situacao(self, requisito: Requisito) -> Situacao:
         """Nome igual vale primeiro. Depois, o mesmo assunto com nível: quem tem um nível atende a pedido
@@ -243,6 +295,8 @@ class Saberes:
             return "nao_tem"
         if nome in self.tem or requisito.comportamento:
             return "tem"
+        if curso := self.situacao_do_curso(requisito):
+            return curso
         assunto, pedido = separar_nivel(requisito.nome)
         if assunto:
             pedido = pedido or 1
@@ -260,9 +314,12 @@ def saberes_de(perfil: Mapping[str, Any], respondidos: Mapping[str, Any]) -> Sab
     nao_tem = {normalizar(p) for p in lista_de_textos(perfil.get("requisitos_que_nao_tem"))}
     tem_resp = {normalizar(p) for p in lista_de_textos(respondidos.get("tem"))}
     nao_tem_resp = {normalizar(p) for p in lista_de_textos(respondidos.get("nao_tem"))}
+    escolaridade = perfil.get("escolaridade")
+    curso = escolaridade.get("curso") if isinstance(escolaridade, Mapping) else None
     return Saberes(
         tem=frozenset((tem - nao_tem_resp) | tem_resp),
         nao_tem=frozenset((nao_tem - tem_resp) | nao_tem_resp),
+        curso=normalizar(curso) if isinstance(curso, str) else "",
     )
 
 

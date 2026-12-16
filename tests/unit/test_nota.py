@@ -12,7 +12,9 @@ from jobfinder.dominio.nota import (
     INICIO_DO_TEXTO,
     Requisito,
     Saberes,
+    Situacao,
     calcular_nota,
+    cursos_pedidos,
     ler_avaliacao,
     letra_de,
     nome_do_arquivo,
@@ -437,3 +439,52 @@ class TestSoftSkills:
         requisitos = [{"nome": "Empatia", "obrigatorio": True, "situacao": "tem", "comportamento": "sim"}]
         with pytest.raises(EntradaInvalida, match="'comportamento' deve ser true ou false"):
             ler_avaliacao(dados_ia(requisitos=requisitos), "x.json")
+
+
+@pytest.mark.parametrize(
+    ("requisito", "cursos", "afins"),
+    [
+        ("Cursando Psicologia", ["psicologia"], False),
+        ("Graduação em Administração ou Economia", ["administracao", "economia"], False),
+        (
+            "Formação superior em Administração, Contabilidade e áreas afins",
+            ["administracao", "contabilidade"],
+            True,
+        ),
+        ("Estudantes de Direito", ["direito"], False),
+        ("Técnico em Logística", ["logistica"], False),
+        ("Graduação em Administração de Empresas", ["administracao de empresas"], False),
+        # não são curso de formação: ficam com a IA
+        ("Curso de Excel", [], False),
+        ("Cursando ensino superior", [], False),
+        ("Graduação em qualquer área", [], False),
+        ("Superior completo em áreas afins", [], True),
+    ],
+)
+def test_cursos_pedidos(requisito: str, cursos: list[str], afins: bool) -> None:
+    assert cursos_pedidos(requisito) == (cursos, afins)
+
+
+@pytest.mark.parametrize(
+    ("requisito", "da_ia", "situacao"),
+    [
+        ("Cursando Psicologia", "incerto", "nao_tem"),  # outro curso: não tem, sem perguntar
+        ("Cursando Psicologia", "tem", "tem"),  # a IA achou no currículo base (ex.: segundo curso)
+        ("Estudante de Administração", "incerto", "tem"),
+        ("Graduação em Administração de Empresas", "nao_tem", "tem"),
+        ("Graduação em Economia, Contabilidade e afins", "incerto", "incerto"),  # afins: a IA decide
+        ("Cursando ensino superior", "incerto", "incerto"),
+        ("Excel", "incerto", "incerto"),
+    ],
+)
+def test_curso_da_vaga_contra_o_curso_do_perfil(requisito: str, da_ia: Situacao, situacao: str) -> None:
+    saberes = saberes_de({"escolaridade": {"nivel": "superior_cursando", "curso": "Administração"}}, {})
+    assert saberes.curso == "administracao"
+    assert saberes.situacao(Requisito(requisito, True, da_ia)) == situacao
+
+
+def test_curso_sem_curso_no_perfil_fica_com_a_ia() -> None:
+    assert saberes_de({}, {}).situacao(Requisito("Cursando Psicologia", True, "incerto")) == "incerto"
+    # a pessoa disse que tem: vale mais que a regra do curso
+    saberes = Saberes(tem=frozenset({"cursando psicologia"}), curso="administracao")
+    assert saberes.situacao(Requisito("Cursando Psicologia", True, "incerto")) == "tem"

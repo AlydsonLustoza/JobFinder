@@ -9,9 +9,9 @@ Nenhum filtro é fixo: tipo de contrato, modalidade, nível, idiomas e salário 
 | Fase | Situação | Falta |
 |---|---|---|
 | 1. Base | concluída em 2026-12-15: cadastro, currículo (DOCX, PDF, MD, TXT), formulário, preferências, `/setup` e perfilador | — |
-| 2. Busca | concluída em 2026-12-15: `buscar` (Gupy e 99jobs), `filtrar`, `link`; conferência de 20 vagas feita pelo usuário | — |
+| 2. Busca | concluída em 2026-12-15: `buscar` (Gupy e 99jobs), `filtrar`, `link`; conferência de 20 vagas feita pelo usuário. Melhorada em 2026-12-16: Gupy pelo endereço de dados (100 vagas por pedido) e por estado; 99jobs com os filtros do site (estado, cidades, nível, PcD); salário por hora/dia/ano, confidencial pelo endereço, vaga republicada | testar as buscas novas com uma pessoa |
 | 3. Leitura e nota | implementada: leitor-vagas, `triar`, `nota`, `responder`, `/triar` | conferência manual das vagas A e B (meta: 80% certas, nenhum golpe) |
-| 4. Candidatura | implementada: `preparar`, `conferir`, `confirmar`, `docx`, redator, revisor, `/apply`; teste completo com 10 candidaturas de pessoas fictícias | conferência manual dos 10 primeiros currículos gerados |
+| 4. Candidatura | implementada: `preparar`, `conferir`, `confirmar`, `docx`, redator, revisor, `/apply`; teste completo com 10 candidaturas de pessoas fictícias. Em 2026-12-16: partes fixas do currículo pelo script (redator escreve só `corpo.md`), contato obrigatório, nova ordem das seções, reprovação de cargo trocado | conferência manual dos 10 primeiros currículos gerados; primeiro `/apply` real com o redator escrevendo só o `corpo.md` |
 | 5. Rotina | em andamento (2026-12-16): `enviada`, `retorno`, `pendentes` (refaz `acompanhamento.md`) e `followup` (modelo fixo, sem IA) | `/interview`, mais fontes, busca diária agendada no Windows |
 | 6. Login | — | a decidir (seção 11) |
 
@@ -19,15 +19,17 @@ Nenhum filtro é fixo: tipo de contrato, modalidade, nível, idiomas e salário 
 
 **Teste com uma pessoa real (2026-12-15 e 16): considerado falha pelo usuário; encerrado em 2026-12-16 e a pasta enviada para a Lixeira do Windows.** Só remoto, CLT, júnior: de cerca de 145 vagas, 5 sobraram (1 B, 3 C e 1 D). O teste gerou as regras de 2026-12-16 das seções 9 e 10. **Diagnóstico (2026-12-16):**
 - Gupy: as vagas presenciais vieram todas da primeira rodada, feita antes de a busca usar o filtro de modalidade do site, e continuavam no arquivo bruto (guardado por 60 dias); as rodadas com o filtro só trouxeram vagas remotas. Não é um defeito atual.
-- 99jobs: as 30 vagas guardadas (25 presenciais) também eram da primeira rodada, sem o filtro no endereço; não deu para confirmar se o filtro da 99jobs funciona. **Em aberto:** conferir no próximo teste.
+- 99jobs: as 30 vagas guardadas (25 presenciais) também eram da primeira rodada, sem o filtro no endereço. **Resolvido (2026-12-16):** os filtros do site (modalidade, estado, cidades, nível e PcD) foram testados direto na 99jobs e funcionam (seção 6).
 - A Gupy já mostra as vagas mais novas primeiro, mas com o filtro "remoto" há poucas vagas por termo (ex.: 30 para "atendimento"); as páginas finais são de vagas antigas (40 de 61 remotas tinham mais de 30 dias). A página de busca não tem filtro de data. Mudança: a busca para de pedir páginas quando metade ou mais da página já tem mais de 30 dias.
 - Conclusão: o problema principal é a oferta pequena de vagas 100% remotas nas duas fontes para esses cargos. Caminhos: mais fontes (fase 5) e conversar com a pessoa sobre aceitar híbrido na cidade dela.
+- **Feito em 2026-12-16** depois do diagnóstico: a Gupy passou a ler 100 vagas por pedido (eram 12) e a buscar híbrido e presencial só nos estados das cidades aceitas, nas duas fontes (seção 6). Novas fontes verificadas: Glassdoor ficou "só link colado" (termos não lidos, busca bloqueia o robô).
 
 **Ajuste temporário:** limite de uma busca por dia desligado (`limite_diario = false` em `[tool.jobfinder]`). Religar antes de usar com pessoas reais.
 
 **Pendências e decisões em aberto**
-- Buscar na Gupy pela cidade da pessoa (a busca traz vagas do país inteiro; a maioria sai pelo filtro de cidade).
-- Testar de novo a regra de curso específico ("cursando Psicologia" para quem cursa Administração = "não tem").
+- Testar com uma pessoa (de teste ou real) as mudanças de 2026-12-16: buscas por estado e cidade, filtros da 99jobs, currículo montado pelo script e reprovação de cargo trocado.
+- Custo da IA: com 100 vagas por pedido na Gupy, mais vagas chegam ao leitor-vagas. Se ficar caro, baixar `paginas_por_cargo`.
+- Vaga republicada: hoje o alerta limita a nota a B; decidir se vira só aviso, sem mexer na nota.
 - Login por pessoa (seção 11).
 
 ## 1. Princípio: script primeiro, IA só onde for preciso
@@ -265,6 +267,8 @@ A = 80+, B = 65–79, C = 50–64, D = abaixo de 50. Só A e B seguem para a can
 4. `jf.py responder` grava na hora em `respostas.md` (já vale como origem) e o sim/não em `requisitos.yml`; a nota é refeita sem IA.
 
 **Nível igual ou maior atende** (2026-12-15): básico/noções < intermediário/médio < avançado < fluente/especialista. Quem tem um nível tem o requisito em qualquer nível igual ou menor; quem disse não ter um nível também não tem os acima dele.
+
+**Curso específico** (2026-12-16, pelo script): requisito com curso de formação no nome ("Cursando Psicologia", "Graduação em Administração ou Economia", "Técnico em Logística", "Estudantes de Direito") é comparado com `escolaridade.curso` do perfil. O mesmo curso ("Administração" e "Administração de Empresas" contam como o mesmo) = **tem**. Outro curso = **não tem**, sem pergunta, salvo se a IA achou o curso pedido no currículo base (segundo curso, técnico) ou se a vaga aceita "áreas afins" (aí vale a leitura da IA). Escolaridade genérica ("cursando ensino superior", "graduação em qualquer área") e curso livre ("curso de Excel") não entram na regra. Sem curso no perfil, vale a IA. A resposta da pessoa (`responder`) vale mais que a regra.
 
 **Soft skills** (2026-12-16): continuam como requisitos, mas não precisam de comprovação: se a vaga pede, contam como "tem" (não viram pergunta) e podem entrar no currículo sem exemplo inventado. Só ficam de fora se a pessoa disse que não tem. O leitor-vagas marca `comportamento: true`, e o script reconhece uma lista fixa (`COMPORTAMENTOS` em `dominio/nota.py`).
 
