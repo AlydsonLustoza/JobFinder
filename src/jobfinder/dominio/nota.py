@@ -25,7 +25,7 @@ from jobfinder.dominio.perfil import (
     NIVEIS_IDIOMA,
     REGIMES,
 )
-from jobfinder.dominio.texto import normalizar, separar_nivel
+from jobfinder.dominio.texto import lista_de_textos, normalizar, separar_nivel
 from jobfinder.dominio.vaga import Vaga
 
 Situacao = Literal["tem", "nao_tem", "incerto"]
@@ -252,17 +252,13 @@ class Saberes:
         return requisito.situacao
 
 
-def _lista_de_textos(valor: object) -> list[str]:
-    return [str(v).strip() for v in valor if str(v).strip()] if isinstance(valor, list) else []
-
-
 def saberes_de(perfil: Mapping[str, Any], respondidos: Mapping[str, Any]) -> Saberes:
     """Junta perfil.yml (palavras_chave = tem; requisitos_que_nao_tem) e entrada/requisitos.yml
     (respostas das perguntas sobre as vagas). A resposta mais recente da pessoa vale mais."""
-    tem = {normalizar(p) for p in _lista_de_textos(perfil.get("palavras_chave"))}
-    nao_tem = {normalizar(p) for p in _lista_de_textos(perfil.get("requisitos_que_nao_tem"))}
-    tem_resp = {normalizar(p) for p in _lista_de_textos(respondidos.get("tem"))}
-    nao_tem_resp = {normalizar(p) for p in _lista_de_textos(respondidos.get("nao_tem"))}
+    tem = {normalizar(p) for p in lista_de_textos(perfil.get("palavras_chave"))}
+    nao_tem = {normalizar(p) for p in lista_de_textos(perfil.get("requisitos_que_nao_tem"))}
+    tem_resp = {normalizar(p) for p in lista_de_textos(respondidos.get("tem"))}
+    nao_tem_resp = {normalizar(p) for p in lista_de_textos(respondidos.get("nao_tem"))}
     return Saberes(
         tem=frozenset((tem - nao_tem_resp) | tem_resp),
         nao_tem=frozenset((nao_tem - tem_resp) | nao_tem_resp),
@@ -276,7 +272,7 @@ def registrar_resposta(respondidos: Mapping[str, Any], requisito: str, tem: bool
         raise EntradaInvalida('Diga qual é o requisito (ex.: "Excel avançado").')
     chave = normalizar(nome)
     listas = {
-        lado: [p for p in _lista_de_textos(respondidos.get(lado)) if normalizar(p) != chave]
+        lado: [p for p in lista_de_textos(respondidos.get(lado)) if normalizar(p) != chave]
         for lado in ("tem", "nao_tem")
     }
     listas["tem" if tem else "nao_tem"].append(nome)
@@ -358,12 +354,12 @@ def _exigencias_do_texto(
             descarte.append(f"pede {pedido.idioma} {pedido.nivel} ({situacao})")
     pref = perfil.get("preferencias")
     pref = pref if isinstance(pref, Mapping) else {}
-    niveis = set(_lista_de_textos(pref.get("niveis")))
+    niveis = set(lista_de_textos(pref.get("niveis")))
     if exige.nivel and niveis and exige.nivel not in niveis:
         descarte.append(f"nível {exige.nivel} fora dos que a pessoa procura ({', '.join(sorted(niveis))})")
     for campo, valor, aceitos in (
-        ("contrato", exige.contrato, set(_lista_de_textos(pref.get("regimes_aceitos")))),
-        ("modalidade", exige.modalidade, set(_lista_de_textos(pref.get("modalidades_aceitas")))),
+        ("contrato", exige.contrato, set(lista_de_textos(pref.get("regimes_aceitos")))),
+        ("modalidade", exige.modalidade, set(lista_de_textos(pref.get("modalidades_aceitas")))),
     ):
         do_campo = getattr(vaga, campo)
         if valor and valor == do_campo and aceitos and valor not in aceitos:

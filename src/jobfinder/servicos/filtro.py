@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from jobfinder.contratos import ArmazemDeVagas, LeitorDePagina
 from jobfinder.dominio.erros import BloqueioDoSite, EntradaInvalida, ErroDaFonte
-from jobfinder.dominio.filtros import Avaliacao, avaliar, criterios_de, separar_repetidas
+from jobfinder.dominio.filtros import DIAS_MAXIMOS, Avaliacao, avaliar, criterios_de, separar_repetidas
 from jobfinder.dominio.lista_vagas import linhas_descartadas, montar_lista
 from jobfinder.dominio.municipios import SEM_MUNICIPIOS, Municipios
 from jobfinder.dominio.nota import (
@@ -58,11 +58,14 @@ class ResultadoFiltro:
         return sum(1 for n in self.notas if n.status == "perguntar")
 
 
+_ANTIGA = f"encerrada ou publicada há mais de {DIAS_MAXIMOS} dias"
+
+
 def categoria(motivo: str) -> str:
     """Resumo do motivo de descarte, para mostrar quantas vagas saíram por cada razão."""
     grupos = (
-        ("inscrições encerradas", "encerrada ou publicada há mais de 30 dias"),
-        ("publicada há mais", "encerrada ou publicada há mais de 30 dias"),
+        ("inscrições encerradas", _ANTIGA),
+        ("publicada há mais", _ANTIGA),
         ("cargo que a pessoa", "cargo que a pessoa não quer"),
         ("tem a palavra", "palavra eliminatória"),
         ("sinal de golpe", "sinal de golpe"),

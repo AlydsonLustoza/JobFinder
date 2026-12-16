@@ -41,6 +41,7 @@ from typing import Any
 
 from jobfinder.dominio.erros import EntradaInvalida, ErroJobFinder
 from jobfinder.dominio.perfil import TEXTO, cargos_desejados, modalidades_da_busca
+from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.dominio.vaga import PaginaDeVaga
 from jobfinder.infra.armazem_vagas import ArmazemVagasArquivos
 from jobfinder.infra.arquivos import ler_yaml
@@ -98,6 +99,29 @@ def _raiz_padrao() -> Path:
 # ---- comandos ---------------------------------------------------------------------------------------
 
 
+def _pessoa_ativa(repo: RepositorioPessoasArquivos) -> Pessoa:
+    """Pessoa ativa (erro se não houver), já anunciada na tela."""
+    pessoa = pessoas.exigir_ativa(repo)
+    log.info("Pessoa: %s", pessoa.nome)
+    return pessoa
+
+
+def _pessoa_com_perfil(repo: RepositorioPessoasArquivos) -> tuple[Pessoa, dict[str, Any]]:
+    """Pessoa ativa e o perfil dela (erro se faltar algum), já anunciada na tela."""
+    pessoa = pessoas.exigir_ativa(repo)
+    perfil = pessoas.exigir_perfil(repo, pessoa)
+    log.info("Pessoa: %s", pessoa.nome)
+    return pessoa, perfil
+
+
+def _filtrar_da_pessoa(
+    repo: RepositorioPessoasArquivos, pessoa: Pessoa, perfil: dict[str, Any]
+) -> tuple[filtro.ResultadoFiltro, ArmazemVagasArquivos]:
+    """Aplica os filtros e a nota às vagas guardadas da pessoa."""
+    armazem = _armazem(pessoa.pasta / "vagas")
+    return _rodar_filtro(armazem, perfil, setup.ler_respondidos(repo, pessoa)), armazem
+
+
 def _novo(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     pessoa, conflito = pessoas.cadastrar(repo, " ".join(args.nome), date.today())
     if conflito:
@@ -145,8 +169,7 @@ def _curriculo(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
 
 
 def _formulario(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    log.info("Pessoa: %s", pessoa.nome)
+    pessoa = _pessoa_ativa(repo)
     relativo = setup.gerar_formulario(repo, pessoa, refazer=args.refazer)
     log.info("Formulário gravado: pessoas/%s/%s", pessoa.id, relativo)
     log.info("Próximo passo: a pessoa abre o arquivo, responde, salva, e depois: python jf.py preferencias")
@@ -154,8 +177,7 @@ def _formulario(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> i
 
 
 def _preferencias(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    log.info("Pessoa: %s", pessoa.nome)
+    pessoa = _pessoa_ativa(repo)
     modelo = ler_yaml(repo.raiz / "modelos" / "perfil-modelo.yml")
     if modelo is None:
         raise EntradaInvalida("Não encontrei modelos/perfil-modelo.yml na raiz do projeto.")
@@ -350,20 +372,14 @@ def _mostrar_notas(r: filtro.ResultadoFiltro) -> None:
 
 
 def _filtrar(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    perfil = pessoas.exigir_perfil(repo, pessoa)
-    log.info("Pessoa: %s", pessoa.nome)
-    armazem = _armazem(pessoa.pasta / "vagas")
-    _mostrar_filtro(_rodar_filtro(armazem, perfil, setup.ler_respondidos(repo, pessoa)), armazem)
+    pessoa, perfil = _pessoa_com_perfil(repo)
+    _mostrar_filtro(*_filtrar_da_pessoa(repo, pessoa, perfil))
     return SAIDA_OK
 
 
 def _triar(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    perfil = pessoas.exigir_perfil(repo, pessoa)
-    log.info("Pessoa: %s", pessoa.nome)
-    armazem = _armazem(pessoa.pasta / "vagas")
-    resultado = _rodar_filtro(armazem, perfil, setup.ler_respondidos(repo, pessoa))
+    pessoa, perfil = _pessoa_com_perfil(repo)
+    resultado, armazem = _filtrar_da_pessoa(repo, pessoa, perfil)
     nomes = filtro.preparar_leitura(armazem, resultado)
     if not nomes:
         log.info("Nenhuma vaga esperando leitura da IA. Para ver as notas: python jf.py nota")
@@ -377,11 +393,8 @@ def _triar(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
 
 
 def _nota(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    perfil = pessoas.exigir_perfil(repo, pessoa)
-    log.info("Pessoa: %s", pessoa.nome)
-    armazem = _armazem(pessoa.pasta / "vagas")
-    resultado = _rodar_filtro(armazem, perfil, setup.ler_respondidos(repo, pessoa))
+    pessoa, perfil = _pessoa_com_perfil(repo)
+    resultado, armazem = _filtrar_da_pessoa(repo, pessoa, perfil)
     _mostrar_filtro(resultado, armazem)
     if resultado.perguntar():
         log.info("Perguntas para a pessoa: %s", armazem.pasta / "perguntas.md")
@@ -389,8 +402,7 @@ def _nota(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
 
 
 def _responder(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    log.info("Pessoa: %s", pessoa.nome)
+    pessoa = _pessoa_ativa(repo)
     tem = _sim_ou_nao(args.resposta)
     setup.responder(
         repo, pessoa, args.requisito, tem=tem, detalhes=" ".join(args.detalhes), hoje=date.today()
@@ -405,9 +417,7 @@ def _responder(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> in
 
 
 def _link(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    perfil = pessoas.exigir_perfil(repo, pessoa)
-    log.info("Pessoa: %s", pessoa.nome)
+    pessoa, perfil = _pessoa_com_perfil(repo)
     armazem = _armazem(pessoa.pasta / "vagas")
     sessao = criar_sessao()
     try:
@@ -435,9 +445,7 @@ def _link(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
 
 
 def _preparar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    perfil = pessoas.exigir_perfil(repo, pessoa)
-    log.info("Pessoa: %s", pessoa.nome)
+    pessoa, perfil = _pessoa_com_perfil(repo)
     armazem = _armazem(pessoa.pasta / "vagas")
     respondidos = setup.ler_respondidos(repo, pessoa)
     notas = filtro.notas_atuais(
@@ -481,8 +489,7 @@ def _preparar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int
 
 
 def _conferir(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    log.info("Pessoa: %s", pessoa.nome)
+    pessoa = _pessoa_ativa(repo)
     with CorretorLanguageTool() as corretor:
         pasta, c = candidatura.conferir(repo, pessoa, args.vaga, corretor, date.today())
     log.info("Conferência gravada: pessoas/%s/candidaturas/%s/conferencia.md", pessoa.id, pasta)
@@ -497,8 +504,7 @@ def _conferir(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int
 
 
 def _confirmar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    log.info("Pessoa: %s", pessoa.nome)
+    pessoa = _pessoa_ativa(repo)
     sim = _sim_ou_nao(args.resposta)
     candidatura.confirmar(
         repo,
@@ -518,8 +524,7 @@ def _confirmar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> in
 
 
 def _docx(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
-    log.info("Pessoa: %s", pessoa.nome)
+    pessoa = _pessoa_ativa(repo)
     relativo, avisos = candidatura.gerar_docx(repo, pessoa, args.vaga, gravar_curriculo_docx)
     log.info("Currículo gerado: pessoas/%s/%s", pessoa.id, relativo)
     for aviso in avisos:

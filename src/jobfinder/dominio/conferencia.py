@@ -14,7 +14,7 @@ from typing import Literal
 from jobfinder.dominio.candidatura import DadosDaCandidatura, empresa_tem_nome
 from jobfinder.dominio.curriculo_md import ler_markdown
 from jobfinder.dominio.origem import Achado, Origens, Vocabulario, conferir_origem
-from jobfinder.dominio.texto import normalizar, separar_nivel
+from jobfinder.dominio.texto import normalizar, separar_nivel, tem_frase
 
 SituacaoConferencia = Literal["aprovado", "confirmar", "reprovado", "incompleto"]
 PALAVRAS_DA_MENSAGEM = 200
@@ -100,8 +100,7 @@ def assinatura(curriculo: str, mensagem: str) -> str:
 
 
 def _contem(texto: str, frase: str) -> bool:
-    alvo = normalizar(frase)
-    return bool(alvo) and re.search(rf"(?<!\w){re.escape(alvo)}(?!\w)", normalizar(texto)) is not None
+    return tem_frase(normalizar(frase), normalizar(texto))
 
 
 # Palavras de nível e de ligação: "Excel básico" está citado se o currículo diz "Excel intermediário".

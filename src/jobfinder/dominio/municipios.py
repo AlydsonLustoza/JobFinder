@@ -30,15 +30,6 @@ PALAVRAS_DE_BAIRRO = frozenset({
 })  # fmt: skip
 
 
-_NOME_DO_ESTADO = {sigla: nome for nome, sigla in ESTADOS.items()}
-
-
-def ordem_da_lista(nome: str, uf: str) -> tuple[str, str, str]:
-    """Ordem do arquivo de municípios: estados pelo nome por extenso (Acre, Alagoas, Amapá...) e,
-    dentro de cada estado, cidades em ordem alfabética, sem contar acentos nem maiúsculas."""
-    return normalizar(_NOME_DO_ESTADO.get(uf, uf)), normalizar(nome), nome
-
-
 def ler_municipios(texto_csv: str) -> dict[str, frozenset[str]]:
     """Lê o CSV "nome;uf;..." (linhas que começam com # são comentário)."""
     linhas = (linha for linha in texto_csv.splitlines() if linha.strip() and not linha.startswith("#"))

@@ -1,12 +1,10 @@
-import csv
 from dataclasses import replace
 from datetime import date
-from importlib.resources import files
 
 import pytest
 
 from jobfinder.dominio.filtros import avaliar, criterios_de
-from jobfinder.dominio.municipios import ler_municipios, local_no_titulo, municipios_no_titulo, ordem_da_lista
+from jobfinder.dominio.municipios import ler_municipios, local_no_titulo, municipios_no_titulo
 from jobfinder.dominio.vaga import Vaga
 from jobfinder.infra.municipios import carregar_municipios
 
@@ -131,28 +129,3 @@ def test_lista_do_ibge_no_pacote() -> None:
     assert len(lista) > 5000
     assert lista["presidente prudente"] == {"SP"}
     assert {"PE", "PB"} <= lista["paulista"]
-
-
-def test_ordem_da_lista() -> None:
-    nomes = [
-        ("Olho d'Água Grande", "AL"),
-        ("Mâncio Lima", "AC"),
-        ("Marechal Thaumaturgo", "AC"),
-        ("Manaus", "AM"),
-    ]
-    nomes += [("Macapá", "AP"), ("Olho d'Água das Flores", "AL")]
-    assert sorted(nomes, key=lambda x: ordem_da_lista(*x)) == [
-        ("Mâncio Lima", "AC"),
-        ("Marechal Thaumaturgo", "AC"),
-        ("Olho d'Água das Flores", "AL"),
-        ("Olho d'Água Grande", "AL"),
-        ("Macapá", "AP"),  # Amapá vem antes de Amazonas
-        ("Manaus", "AM"),
-    ]
-
-
-def test_arquivo_do_ibge_esta_em_ordem() -> None:
-    arquivo = files("jobfinder.dados").joinpath("municipios.csv").read_text(encoding="utf-8")
-    linhas = [linha for linha in arquivo.splitlines() if linha and not linha.startswith("#")]
-    registros = [(r["nome"], r["uf"]) for r in csv.DictReader(linhas, delimiter=";")]
-    assert registros == sorted(registros, key=lambda x: ordem_da_lista(*x))

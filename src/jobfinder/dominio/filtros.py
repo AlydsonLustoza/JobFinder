@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 from jobfinder.dominio.municipios import SEM_MUNICIPIOS, Municipios, local_no_titulo, municipios_no_titulo
 from jobfinder.dominio.perfil import MODALIDADES, REGIMES
-from jobfinder.dominio.texto import ESTADOS, formatar_reais, normalizar, uf
+from jobfinder.dominio.texto import ESTADOS, formatar_reais, lista_de_textos, normalizar, tem_frase, uf
 from jobfinder.dominio.vaga import Vaga
 
 DIAS_MAXIMOS = 30
@@ -72,10 +72,6 @@ class Criterios:
     pcd: bool | None = None  # a pessoa é PcD? None = não informou
 
 
-def _textos(valor: object) -> list[str]:
-    return [str(v).strip() for v in valor if str(v).strip()] if isinstance(valor, list) else []
-
-
 _COM_UF = re.compile(r"^(.*?)\s*(?:[-/,(]\s*)([a-z]{2})\)?$")
 
 
@@ -99,13 +95,17 @@ def criterios_de(perfil: Mapping[str, Any], municipios: Municipios = SEM_MUNICIP
     pref = pref if isinstance(pref, Mapping) else {}
     salario = perfil.get("salario_minimo")
     return Criterios(
-        regimes=frozenset(r for r in _textos(pref.get("regimes_aceitos")) if r in REGIMES),
-        modalidades=frozenset(m for m in _textos(pref.get("modalidades_aceitas")) if m in MODALIDADES),
-        cidades=frozenset(
-            _cidade_aceita(c, _uf_de_casa(perfil)) for c in _textos(pref.get("cidades_aceitas"))
+        regimes=frozenset(r for r in lista_de_textos(pref.get("regimes_aceitos")) if r in REGIMES),
+        modalidades=frozenset(
+            m for m in lista_de_textos(pref.get("modalidades_aceitas")) if m in MODALIDADES
         ),
-        cargos_descartados=tuple(normalizar(c) for c in _textos(perfil.get("cargos_descartados"))),
-        palavras_eliminatorias=tuple(normalizar(p) for p in _textos(perfil.get("palavras_eliminatorias"))),
+        cidades=frozenset(
+            _cidade_aceita(c, _uf_de_casa(perfil)) for c in lista_de_textos(pref.get("cidades_aceitas"))
+        ),
+        cargos_descartados=tuple(normalizar(c) for c in lista_de_textos(perfil.get("cargos_descartados"))),
+        palavras_eliminatorias=tuple(
+            normalizar(p) for p in lista_de_textos(perfil.get("palavras_eliminatorias"))
+        ),
         salario_minimo=float(salario)
         if isinstance(salario, int | float) and not isinstance(salario, bool)
         else None,
@@ -127,13 +127,8 @@ class Avaliacao:
         return "verificar" if self.alertas else "candidata"
 
 
-def _tem(frase: str, texto: str) -> bool:
-    """A frase aparece como palavra inteira no texto (os dois já normalizados)?"""
-    return bool(frase) and re.search(rf"(?<!\w){re.escape(frase)}(?!\w)", texto) is not None
-
-
 def _achar(frases: Iterable[str], texto: str) -> str | None:
-    return next((f for f in frases if _tem(f, texto)), None)
+    return next((f for f in frases if tem_frase(f, texto)), None)
 
 
 def salario_informado(vaga: Vaga) -> float | None:
@@ -404,7 +399,7 @@ class _Juiz:
         ]
         do_titulo = [c for c in municipios_no_titulo(self.vaga.titulo, lista) if c[1]]
         cidade_do_campo = normalizar(self.vaga.cidade)
-        if cidade_do_campo and _tem(cidade_do_campo, normalizar(self.vaga.titulo)):
+        if cidade_do_campo and tem_frase(cidade_do_campo, normalizar(self.vaga.titulo)):
             do_titulo = []  # "(Santo Amaro - São Paulo/SP)": o título confirma o campo; o resto é bairro
         for cidade in do_titulo:
             if cidade not in escritas:

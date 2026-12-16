@@ -34,16 +34,29 @@ def uf(estado: str | None) -> str:
     return ESTADOS.get(estado.lower(), estado)
 
 
+def sem_acento(texto: str) -> str:
+    """Minúsculas e sem acentos ('Ação' -> 'acao')."""
+    return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
+
+
 def normalizar(texto: str) -> str:
     """Minúsculas, sem acentos, sem "(*)" e sem espaços repetidos (para comparar textos)."""
-    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
-    return " ".join(sem_acento.replace("(*)", " ").lower().split())
+    return " ".join(sem_acento(texto).replace("(*)", " ").split())
+
+
+def tem_frase(frase: str, texto: str) -> bool:
+    """A frase aparece como palavra inteira no texto (os dois já normalizados)?"""
+    return bool(frase) and re.search(rf"(?<!\w){re.escape(frase)}(?!\w)", texto) is not None
+
+
+def lista_de_textos(valor: object) -> list[str]:
+    """Itens de uma lista vinda de YAML/JSON como textos, sem os vazios; o que não é lista vira []."""
+    return [str(v).strip() for v in valor if str(v).strip()] if isinstance(valor, list) else []
 
 
 def gerar_id(nome: str) -> str:
     """'Maria José da Silva' -> 'maria-jose-da-silva'."""
-    ascii_ = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", "-", ascii_.lower()).strip("-")
+    return re.sub(r"[^a-z0-9]+", "-", sem_acento(nome)).strip("-")
 
 
 def formatar_reais(valor: float) -> str:

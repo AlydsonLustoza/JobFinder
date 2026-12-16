@@ -18,13 +18,12 @@ nas respostas (ainda fora do currículo base) é aceito, com um aviso.
 """
 
 import re
-import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Literal
 
-from jobfinder.dominio.texto import normalizar
+from jobfinder.dominio.texto import normalizar, sem_acento, tem_frase
 
 TipoAchado = Literal["confirmar", "negado", "so_respostas"]
 TAMANHO_MINIMO_PARA_VARIACAO = 5
@@ -69,13 +68,9 @@ esses essas aquele aquela aqueles aquelas nosso nossa nossos nossas ele ela eles
 """
 
 
-def _sem_acento(texto: str) -> str:
-    return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
-
-
 def raiz(palavra: str) -> str:
     """Raiz aproximada de uma palavra em português ("organizei", "organização" -> "organiz")."""
-    p = _sem_acento(palavra)
+    p = sem_acento(palavra)
     if len(p) <= 4:
         return p
     for sufixo in _SUFIXOS:
@@ -116,7 +111,7 @@ class Vocabulario:
             raizes=frozenset(raiz(p) for p in palavras),
             numeros=frozenset(_numeros(resto)),
             enderecos=enderecos,
-            siglas=frozenset(_sem_acento(p) for p in palavras),
+            siglas=frozenset(sem_acento(p) for p in palavras),
         )
 
     def juntar(self, outro: "Vocabulario") -> "Vocabulario":
@@ -129,7 +124,7 @@ class Vocabulario:
 
     def tem_palavra(self, palavra: str) -> bool:
         if palavra.isupper() and len(palavra) <= 4:  # sigla curta (SAP, CNH, RH): só igual
-            return _sem_acento(palavra) in self.siglas
+            return sem_acento(palavra) in self.siglas
         r = raiz(palavra)
         if r in self.raizes:
             return True
@@ -266,7 +261,7 @@ def _verbo_no_inicio(linha: str, achado: re.Match[str]) -> bool:
     seguinte = _PALAVRA.search(linha, achado.end())
     if seguinte and seguinte.group()[0].isupper():
         return False
-    return _sem_acento(achado.group()).endswith(_FIM_DE_VERBO)
+    return sem_acento(achado.group()).endswith(_FIM_DE_VERBO)
 
 
 def _palavras_para_conferir(linha: str) -> Iterable[re.Match[str]]:
@@ -286,8 +281,7 @@ def _palavras_para_conferir(linha: str) -> Iterable[re.Match[str]]:
 
 
 def _contem_frase(texto_normalizado: str, frase: str) -> bool:
-    alvo = normalizar(frase)
-    return bool(alvo) and re.search(rf"(?<!\w){re.escape(alvo)}(?!\w)", texto_normalizado) is not None
+    return tem_frase(normalizar(frase), texto_normalizado)
 
 
 def conferir_origem(

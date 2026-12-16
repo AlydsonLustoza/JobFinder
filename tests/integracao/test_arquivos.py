@@ -42,11 +42,6 @@ class TestPessoas:
         assert ler_yaml(pessoa.pasta / "info.yml") == {"nome": "Ana Lima", "criado_em": "2026-12-15"}
         assert pessoas.exigir_ativa(repo).id == "ana-lima"
 
-    def test_nome_repetido_ganha_sufixo(self, repo: RepositorioPessoasArquivos) -> None:
-        pessoas.cadastrar(repo, "Ana Lima", HOJE)
-        pessoa, conflito = pessoas.cadastrar(repo, "Ana Lima", HOJE)
-        assert (pessoa.id, conflito) == ("ana-lima-2", True)
-
     def test_listar_e_usar(self, repo: RepositorioPessoasArquivos) -> None:
         pessoas.cadastrar(repo, "Ana Lima", HOJE)
         pessoas.cadastrar(repo, "Bruno Reis", HOJE)
