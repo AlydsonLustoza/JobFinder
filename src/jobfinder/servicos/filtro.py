@@ -157,6 +157,18 @@ def notas_atuais(
     return _avaliar_tudo(armazem, perfil, hoje, municipios, respondidos or {})[2].notas
 
 
+def avaliar_sem_gravar(
+    armazem: ArmazemDeVagas,
+    perfil: Mapping[str, Any],
+    hoje: date,
+    *,
+    municipios: Municipios = SEM_MUNICIPIOS,
+    respondidos: Mapping[str, Any] | None = None,
+) -> ResultadoFiltro:
+    """Filtro e notas como no `filtrar` (notas, vagas que falta a IA ler), sem gravar nada (para o guia)."""
+    return _avaliar_tudo(armazem, perfil, hoje, municipios, respondidos or {})[2]
+
+
 def filtrar(
     armazem: ArmazemDeVagas,
     perfil: Mapping[str, Any],

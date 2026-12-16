@@ -42,6 +42,8 @@ A IA devolve **dados simples** (sim/não, listas, classificações); o script fa
 
 ## 2. Fluxo completo
 
+Quem conduz é o script (2026-12-16): `jf.py guia` diz em que ponto a pessoa está e o próximo passo (sem gravar nada), e `jf.py perguntas` faz no terminal todas as perguntas pendentes: as do perfilador, os dados sem origem do currículo base e das candidaturas e os requisitos incertos. Os comandos de IA (`/setup`, `/triar`, `/apply`) só chamam os agentes quando o guia pede.
+
 ```
 [0] jf.py novo "Nome"         (script) cria pessoas/<id>/ e deixa a pessoa ativa
 [1] Pessoa coloca o currículo em pessoas/<id>/entrada/  (PDF, DOCX, MD ou TXT)
@@ -58,7 +60,7 @@ A IA devolve **dados simples** (sim/não, listas, classificações); o script fa
     /triar → leitor-vagas     (IA) só as candidatas: requisitos tem / não tem / incerto,
                                    cargo → vagas/avaliacao/<vaga>.json
     jf.py nota                (script) nota A–D → vagas.csv + perguntas.md
-[3b] Requisitos incertos → uma pergunta por requisito → jf.py responder → jf.py nota
+[3b] Requisitos incertos → jf.py perguntas (no terminal; ou responder pelo chat) → nota refeita
 [4] Pessoa escolhe as vagas (ou "todas A e B")
 [5] jf.py preparar <vaga>     (script) pasta da candidatura, vaga.md e vaga.json
     /apply → redator          (IA) corpo.md (só o que muda por vaga) e mensagem.md
@@ -263,7 +265,7 @@ A = 80+, B = 65–79, C = 50–64, D = abaixo de 50. Só A e B seguem para a can
 ### 10.1 Requisitos incertos
 1. O leitor-vagas classifica cada requisito: **tem** (currículo base ou respostas), **não tem** (`requisitos_que_nao_tem`) ou **incerto**, com nomes padronizados ("Excel avançado").
 2. Qualquer requisito incerto (obrigatório ou desejável) deixa a vaga em "perguntar", sem nota, e vai para `perguntas.md`.
-3. O agente principal faz uma pergunta por requisito, agrupando as vagas.
+3. `jf.py perguntas` faz no terminal uma pergunta por requisito, agrupando as vagas (pelo chat, o agente principal faz o mesmo e grava com `responder`).
 4. `jf.py responder` grava na hora em `respostas.md` (já vale como origem) e o sim/não em `requisitos.yml`; a nota é refeita sem IA.
 
 **Nível igual ou maior atende** (2026-12-15): básico/noções < intermediário/médio < avançado < fluente/especialista. Quem tem um nível tem o requisito em qualquer nível igual ou menor; quem disse não ter um nível também não tem os acima dele.

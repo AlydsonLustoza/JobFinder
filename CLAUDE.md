@@ -25,7 +25,7 @@ Prioridade: código claro e testado, depois seguro, e só então otimizar o que 
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict`, `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 515 testes, 98%).
+- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 546 testes, 98%).
 - Mensagens pela biblioteca `logging`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; stack trace só com `--debug`.
 - Ambiente isolado com `uv` (`.venv`), dependências fixadas em `uv.lock`.
 
@@ -75,7 +75,7 @@ python -m uv run pip-audit
 - Pessoas fictícias de teste: todos os dados inventados e marcados como fictícios; nunca usar os dados delas para outra pessoa.
 - Registrar a fonte (URL) e a data de coleta de cada vaga.
 - Vaga ambígua (ex.: "remoto" só no título) fica "verificar" e nunca recebe nota A.
-- **Requisito incerto: perguntar antes de julgar.** O que a vaga pede e não está no currículo base, nas respostas nem no perfil não descarta nem baixa a nota: a vaga fica "perguntar", e o agente principal faz uma pergunta por requisito, agrupando as vagas. Não vale para `requisitos_que_nao_tem`.
+- **Requisito incerto: perguntar antes de julgar.** O que a vaga pede e não está no currículo base, nas respostas nem no perfil não descarta nem baixa a nota: a vaga fica "perguntar", e o `jf.py perguntas` (no terminal da pessoa; pelo chat, o agente principal) faz uma pergunta por requisito, agrupando as vagas. Não vale para `requisitos_que_nao_tem`.
 - Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; curso de formação pedido pela vaga é comparado pelo script com o curso do perfil (outro curso = "não tem"); nível igual ou maior atende ao pedido; sem metade dos requisitos obrigatórios, no máximo nota C; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não é PcD; quem pede vagas afirmativas (`vagas_afirmativas`) recebe só vagas abertas a PcD; currículo sem limite de páginas, DOCX em Times New Roman.
 - Correção de português: LanguageTool local (`language_tool_python`, `pt-BR`, Java no PATH ou `JAVA_HOME`). Nunca o serviço online.
 
@@ -84,7 +84,7 @@ python -m uv run pip-audit
 | Arquivo | Quem escreve |
 |---|---|
 | `info.yml` | `jf.py novo` |
-| `entrada/` | a pessoa (currículo original, formulário respondido); `curriculo` (`curriculo.txt`); `formulario` (`formulario.md`); perfilador (`analise.md`, `habilidades.yml`); `preferencias`, `responder`, `confirmar` e agente principal (`respostas.md`, só acrescentando); `responder` (`requisitos.yml`) |
+| `entrada/` | a pessoa (currículo original, formulário respondido); `curriculo` (`curriculo.txt`); `formulario` (`formulario.md`); perfilador (`analise.md`, `habilidades.yml`); `preferencias`, `responder`, `confirmar`, `perguntas` e agente principal (`respostas.md`, só acrescentando); `responder` (`requisitos.yml`); `perguntas` (`perguntas-feitas.yml`: o que já foi perguntado, respondido ou pulado) |
 | `perfil.yml` | só `jf.py preferencias` (formulário + `entrada/habilidades.yml`); segue `modelos/perfil-modelo.yml` |
 | `curriculo-base.md` | perfilador (conferido por `conferir-base` → `entrada/conferencia-base.md`) |
 | `vagas/bruto/` | `buscar` e `link` (`<fonte>.json`, 60 dias; `link.json`; `controle.json`; `detalhes.json`) |
@@ -112,6 +112,8 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 | Comando | O que faz |
 |---|---|
 | `novo "Nome"`, `lista`, `usar <id>`, `ativa` | cadastro e pessoa ativa |
+| `guia` | o que falta fazer para a pessoa e o próximo passo, com quem faz cada um (você, script ou IA); não grava nada |
+| `perguntas` | faz no terminal, uma por vez, as perguntas pendentes (do perfilador, dados sem origem do currículo base e das candidaturas, requisitos incertos) e grava cada resposta na hora, como `responder` e `confirmar`; Enter pula, Ctrl+C para. A pessoa roda no terminal dela (o agente não consegue: o comando espera a pessoa digitar) |
 | `curriculo` | encontra o currículo e converte DOCX e PDF para texto (PDF escaneado vai direto para a IA) |
 | `formulario [--refazer]`, `preferencias` | gera o formulário já preenchido; lê as respostas e grava o `perfil.yml` (pergunta 8 vai para `respostas.md`) |
 | `validar`, `resumo` | confere o `perfil.yml`; mostra o perfil em linguagem simples |
@@ -133,7 +135,8 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 ## Comandos
 
 - `/pessoa`: lista, cadastra (`/pessoa nova Nome`) ou troca (`/pessoa <id>`) a pessoa ativa.
-- `/setup [id]`: currículo → formulário (`formulario` + `preferencias`) → perfilador (análise, perguntas, geração) → `preferencias` de novo → `conferir-base` → `validar` e `resumo`.
-- `/triar`: `triar` → leitor-vagas por lote → `nota` → uma pergunta por requisito incerto → `responder` → `nota`.
-- `/apply [códigos|ab]`: escolha das vagas → `preparar` → redator (até 5 ao mesmo tempo) → `conferir` → uma pergunta por dado sem origem → `confirmar` → redator rodada 2 (máximo 2 rodadas) → revisor (opcional) → `docx`.
+- **Quem conduz é o script** (2026-12-16): `guia` diz o próximo passo e `perguntas` faz as perguntas à pessoa. Os comandos de IA só chamam os agentes quando o guia pede; perguntar pelo chat (`responder`, `confirmar`) fica para quando a pessoa preferir.
+- `/setup [id]`: segue o `guia`: formulário (`curriculo`, `formulario`, `preferencias`) → perfilador (análise) → `perguntas` → perfilador (geração) → `preferencias` de novo → `conferir-base` → `perguntas` → `validar` e `resumo`.
+- `/triar`: `triar` → leitor-vagas por lote → `nota` → `perguntas` (a pessoa, no terminal) → `guia`.
+- `/apply [códigos|ab]`: escolha das vagas → `preparar` → redator (até 5 ao mesmo tempo) → `conferir` → `perguntas` → `conferir` → redator rodada 2 (máximo 2 rodadas) → revisor (opcional) → `docx` → `guia`.
 - `/interview`: fase 5, ainda não implementado. O follow-up é por script (`followup`), sem IA. A busca (`buscar`, `filtrar`, `link`) é por script, sem comando de IA.

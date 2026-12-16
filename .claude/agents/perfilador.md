@@ -25,8 +25,8 @@ Você recebe no pedido:
 2. Grave `entrada/analise.md` com:
    - **Dados extraídos:** nome, contato, cidade, escolaridade (nível, curso, instituição, ano), experiências (empresa, cargo, período, atividades), cursos, ferramentas e idiomas. Copie como estão no currículo.
    - **Problemas encontrados:** datas faltando ou sobrepostas, períodos sem trabalho, atividades vagas, empresa sem nome, erros de português, contradições entre currículo, formulário e respostas.
-   - **Perguntas:** só as que surgirem dos problemas e do que a vaga típica dos cargos desejados costuma pedir e o currículo não diz (no máximo 8). Numere todas. **Não repita** o que o formulário já pergunta (cargos, contrato, modalidade, nível, cidade, horários, salário, escolaridade, idiomas, equipamento, palavras eliminatórias, contato), a não ser para resolver uma contradição.
-3. Responda ao agente principal com um resumo curto e a lista numerada de perguntas.
+   - **Perguntas:** só as que surgirem dos problemas e do que a vaga típica dos cargos desejados costuma pedir e o currículo não diz (no máximo 8). Ponha numa seção com o título `## Perguntas`, uma pergunta por linha, numeradas (`1.`, `2.`...), sem outro texto nessa seção: o `jf.py perguntas` lê essa seção e faz as perguntas à pessoa no terminal. **Não repita** o que o formulário já pergunta (cargos, contrato, modalidade, nível, cidade, horários, salário, escolaridade, idiomas, equipamento, palavras eliminatórias, contato), a não ser para resolver uma contradição.
+3. Responda ao agente principal com um resumo curto (quantas perguntas ficaram em `## Perguntas`).
 
 Escreva as perguntas em linguagem simples, como numa conversa, e explique entre parênteses qualquer termo técnico. Exemplos: "Na Loja X, de 2022 a 2024, você usava algum sistema de caixa? Qual?"; "Seu currículo não diz o nome da empresa onde você foi auxiliar em 2021. Qual era?".
 

@@ -5,6 +5,8 @@ Uso:
   jf lista                         mostra as pessoas e a etapa de cada uma
   jf usar <id>                     escolhe a pessoa ativa (aceita o começo do id)
   jf ativa                         mostra a pessoa ativa (sai com erro se não houver)
+  jf guia                          mostra o que falta fazer e o próximo passo (não grava nada)
+  jf perguntas                     faz no terminal as perguntas pendentes e grava cada resposta
   jf curriculo                     encontra o currículo; converte DOCX e PDF para texto
   jf formulario [--refazer]        gera entrada/formulario.md (perguntas fixas do setup)
   jf preferencias                  lê o formulário respondido e grava a parte fixa do perfil.yml
@@ -47,6 +49,7 @@ from typing import Any
 from jobfinder.dominio.acompanhamento import DIAS_PARA_FOLLOWUP
 from jobfinder.dominio.erros import EntradaInvalida, ErroJobFinder
 from jobfinder.dominio.filtros import criterios_de, recortes_da_busca
+from jobfinder.dominio.guia import QUEM_TEXTO, Pendencias, Situacao, proximos_passos
 from jobfinder.dominio.perfil import TEXTO, cargos_desejados
 from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.dominio.vaga import PaginaDeVaga
@@ -61,7 +64,7 @@ from jobfinder.infra.fontes.pagina_vaga import interpretar as ler_pagina_de_vaga
 from jobfinder.infra.municipios import carregar_municipios
 from jobfinder.infra.navegador import NavegadorEducado, criar_sessao
 from jobfinder.infra.repositorio_pessoas import RepositorioPessoasArquivos
-from jobfinder.servicos import acompanhamento, busca, candidatura, filtro, pessoas, setup
+from jobfinder.servicos import acompanhamento, busca, candidatura, filtro, guia, pessoas, setup
 
 TAMANHO_DO_LOTE = 20  # vagas por chamada do leitor-vagas (seção 8.1 do plano)
 log = logging.getLogger("jobfinder")
@@ -613,6 +616,67 @@ def _followup(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int
     return SAIDA_OK
 
 
+def _situacao_da_pessoa(repo: RepositorioPessoasArquivos, pessoa: Pessoa) -> tuple[Situacao, Pendencias]:
+    """O que falta para a pessoa, sem gravar nada (o filtro e as notas são calculados em memória)."""
+    perfil = repo.ler_perfil(pessoa)
+    resultado = None
+    if perfil is not None and repo.existe(pessoa, "vagas/vagas.csv"):
+        resultado = filtro.avaliar_sem_gravar(
+            _armazem(pessoa.pasta / "vagas"),
+            perfil,
+            date.today(),
+            municipios=carregar_municipios(),
+            respondidos=setup.ler_respondidos(repo, pessoa),
+        )
+    return guia.levantar(repo, pessoa, resultado, date.today())
+
+
+def _guia(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = _pessoa_ativa(repo)
+    situacao, pendencias = _situacao_da_pessoa(repo, pessoa)
+    passos = proximos_passos(situacao, pendencias)
+    if not passos:
+        log.info("Nada pendente. Para procurar vagas novas: python jf.py buscar")
+        return SAIDA_OK
+    if pendencias.total():
+        log.info("Perguntas esperando a sua resposta: %d (python jf.py perguntas)", pendencias.total())
+    for i, passo in enumerate(passos):
+        titulo = "Próximo passo" if i == 0 else "Depois"
+        log.info("%s [%s]: %s", titulo, QUEM_TEXTO[passo.quem], passo.texto)
+        if passo.comando:
+            log.info("    %s", passo.comando)
+    return SAIDA_OK
+
+
+def _perguntas(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = _pessoa_ativa(repo)
+    pendencias = _situacao_da_pessoa(repo, pessoa)[1]
+    if not pendencias.total():
+        log.info("Nenhuma pergunta pendente. Para ver o próximo passo: python jf.py guia")
+        return SAIDA_OK
+    log.info(
+        "%d pergunta(s). Responda com as suas palavras; Enter pula. Cada resposta é gravada na hora "
+        "(Ctrl+C para parar).",
+        pendencias.total(),
+    )
+    feito = guia.fazer_perguntas(
+        repo, pessoa, pendencias=pendencias, ler=input, avisar=log.info, hoje=date.today()
+    )
+    log.info("\n%d resposta(s) gravada(s) em entrada/respostas.md.", feito.total())
+    if feito.interrompido:
+        log.info("Parou antes do fim: rode python jf.py perguntas de novo para continuar.")
+    if feito.requisitos:
+        resultado, armazem = _filtrar_da_pessoa(repo, pessoa, repo.ler_perfil(pessoa) or {})
+        _mostrar_notas(resultado)
+        log.info("Lista de vagas atualizada: %s", armazem.arquivo_da_lista)
+    for codigo in sorted(feito.candidaturas):
+        log.info("Confira de novo o texto da vaga: python jf.py conferir %s", codigo)
+    if feito.perfilador or feito.base:
+        log.info("O perfilador usa as respostas no próximo /setup (no Claude Code).")
+    log.info("Para ver o próximo passo: python jf.py guia")
+    return SAIDA_OK
+
+
 def _sim_ou_nao(texto: str) -> bool:
     resposta = {"sim": True, "s": True, "nao": False, "não": False, "n": False}.get(texto.lower())
     if resposta is None:
@@ -637,6 +701,8 @@ def _parser() -> argparse.ArgumentParser:
 
     comando("novo", _novo, "cadastra uma pessoa e a deixa ativa").add_argument("nome", nargs="+")
     comando("lista", _lista, "mostra as pessoas e a etapa de cada uma")
+    comando("guia", _guia, "mostra o que falta fazer e o próximo passo")
+    comando("perguntas", _perguntas, "faz no terminal as perguntas pendentes")
     comando("usar", _usar, "escolhe a pessoa ativa").add_argument("termo", nargs="+")
     comando("ativa", _ativa, "mostra a pessoa ativa")
     comando("curriculo", _curriculo, "encontra o currículo e converte DOCX e PDF para texto")
@@ -669,6 +735,11 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--vaga", help="código da vaga em que o dado apareceu")
     comando("docx", _docx, "gera o curriculo.docx de uma candidatura").add_argument("vaga")
     comando("conferir-base", _conferir_base, "confere o curriculo-base.md com a trava contra invenção")
+    _comandos_do_acompanhamento(comando)
+    return p
+
+
+def _comandos_do_acompanhamento(comando: Callable[[str, Comando, str], argparse.ArgumentParser]) -> None:
     e = comando("enviada", _enviada, "registra que a pessoa enviou a candidatura")
     e.add_argument("vaga")
     e.add_argument("data", nargs="?", help="AAAA-MM-DD (padrão: hoje)")
@@ -678,7 +749,6 @@ def _parser() -> argparse.ArgumentParser:
     pe = comando("pendentes", _pendentes, "candidaturas sem resposta e acompanhamento.md")
     pe.add_argument("--dias", type=int, default=DIAS_PARA_FOLLOWUP, help="dias sem resposta (padrão: 7)")
     comando("followup", _followup, "rascunho de follow-up por modelo, sem IA").add_argument("vaga")
-    return p
 
 
 def main(argv: Sequence[str] | None = None, raiz: Path | None = None) -> int:

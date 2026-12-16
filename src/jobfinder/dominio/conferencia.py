@@ -260,9 +260,11 @@ def conferir_textos(
 
 # ---- conferencia.md ------------------------------------------------------------------------------------
 
+TITULO_CONFIRMAR = "Confirmar com a pessoa"  # seção do conferencia.md lida pelo `jf.py perguntas`
+
 _SITUACAO_TEXTO: dict[SituacaoConferencia, str] = {
     "aprovado": "APROVADO: pode gerar o DOCX (python jf.py docx)",
-    "confirmar": "CONFIRMAR: há dados sem origem; pergunte à pessoa antes de seguir",
+    "confirmar": "CONFIRMAR: há dados sem origem; a pessoa responde com python jf.py perguntas",
     "reprovado": "REPROVADO: o redator precisa corrigir o texto (veja abaixo)",
     "incompleto": "INCOMPLETO: o resto passou, mas a correção de português não rodou",
 }
@@ -288,11 +290,11 @@ def texto_da_conferencia(c: Conferencia, data: str) -> str:
     confirmar = c.do_tipo("confirmar")
     if confirmar:
         linhas += [
-            "## Confirmar com a pessoa (dado sem origem no currículo base nem nas respostas)",
+            f"## {TITULO_CONFIRMAR} (dado sem origem no currículo base nem nas respostas)",
             "",
-            "Não é mentira: a pessoa pode ter esquecido de contar. Pergunte se está certo, onde e quando.",
-            "Grave a resposta com: "
-            f'`python jf.py confirmar "<dado>" sim|nao "<detalhes>" --vaga {d.codigo}`.',
+            "Não é mentira: a pessoa pode ter esquecido de contar. A pessoa responde no terminal com "
+            "`python jf.py perguntas` (se preferir o chat: "
+            f'`python jf.py confirmar "<dado>" sim|nao "<detalhes>" --vaga {d.codigo}`).',
             "Confirmado, o dado fica; não confirmado, sai do texto.",
             "",
             *(f'- "{a.item}" ({a.onde}). Linha: {a.linha}' for a in confirmar),

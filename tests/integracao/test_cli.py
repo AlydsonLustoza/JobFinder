@@ -495,3 +495,74 @@ def test_conferir_base_pela_linha_de_comando(tmp_path: Path, capsys: pytest.Capt
     (pasta / "curriculo-base.md").write_text("# Ana Lima\n\n## Ferramentas\n\n- SAP\n", encoding="utf-8")
     assert rodar(tmp_path, "conferir-base") == 1
     assert 'SEM ORIGEM: "SAP"' in capsys.readouterr().out
+
+
+def test_guia_e_perguntas(
+    tmp_path: Path,
+    internet_falsa: SessaoFalsa,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    capsys.readouterr()
+    assert rodar(tmp_path, "guia") == 0
+    saida = capsys.readouterr().out
+    assert saida.startswith("Pessoa: Ana Lima") and "Próximo passo [você]: coloque o currículo" in saida
+
+    pasta = tmp_path / "pessoas" / "ana-lima"
+    gravar_yaml(pasta / "perfil.yml", {**PERFIL_ANA, "palavras_chave": ["Excel"]})
+    (pasta / "curriculo-base.md").write_text("# Ana Lima\n\n- Excel\n", encoding="utf-8")
+    entrada = pasta / "entrada"
+    (entrada / "curriculo.txt").write_text("Ana Lima\nExcel", encoding="utf-8")
+    (entrada / "formulario.md").write_text("respondido", encoding="utf-8")
+    (entrada / "analise.md").write_text("## Perguntas\n\n1. Onde você trabalhou em 2023?\n", encoding="utf-8")
+    (entrada / "conferencia-base.md").write_text("- situação: **aprovado**\n", encoding="utf-8")
+    assert rodar(tmp_path, "buscar", "gupy") == 0
+    nome = nome_do_arquivo("gupy:101")
+    avaliacao = {
+        "vaga": "gupy:101",
+        "requisitos": [
+            {"nome": "Excel", "obrigatorio": True, "situacao": "tem", "origem": "perfil"},
+            {"nome": "Arquivo de documentos", "obrigatorio": True, "situacao": "incerto"},
+        ],
+        "cargo": 26,
+        "exige": {},
+        "golpe": "",
+    }
+    (pasta / "vagas" / "avaliacao").mkdir()
+    (pasta / "vagas" / "avaliacao" / f"{nome}.json").write_text(json.dumps(avaliacao), encoding="utf-8")
+    lista = (pasta / "vagas" / "vagas.csv").read_text(encoding="utf-8-sig")
+    capsys.readouterr()
+
+    assert rodar(tmp_path, "guia") == 0
+    saida = capsys.readouterr().out
+    assert "Perguntas esperando a sua resposta: 2 (python jf.py perguntas)" in saida
+    assert "Próximo passo [você]: responda as perguntas no terminal" in saida
+    assert (pasta / "vagas" / "vagas.csv").read_text(encoding="utf-8-sig") == lista  # o guia não grava
+
+    digitado = iter(["Na loja X, de março a dezembro", "sim", "estágio na escola"])
+    monkeypatch.setattr("builtins.input", lambda _="": next(digitado))
+    assert rodar(tmp_path, "perguntas") == 0
+    saida = capsys.readouterr().out
+    assert "2 resposta(s) gravada(s)" in saida and "O perfilador usa as respostas" in saida
+    assert "Lista de vagas atualizada" in saida
+    respostas = (entrada / "respostas.md").read_text(encoding="utf-8")
+    assert "1. Na loja X, de março a dezembro" in respostas
+    assert "- Arquivo de documentos: sim. estágio na escola" in respostas
+
+    assert rodar(tmp_path, "perguntas") == 0
+    assert "Nenhuma pergunta pendente" in capsys.readouterr().out
+    assert rodar(tmp_path, "guia") == 0
+    assert "Próximo passo [você]: 1 vaga(s) A ou B sem candidatura" in capsys.readouterr().out
+
+    # a pessoa para no meio (Ctrl+C): o comando termina sem erro e avisa
+    (entrada / "conferencia-base.md").write_text(
+        '- situação: **confirmar**\n\n## Sem origem\n\n- "Power BI". Linha: x\n', encoding="utf-8"
+    )
+
+    def parar(_: str = "") -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", parar)
+    assert rodar(tmp_path, "perguntas") == 0
+    assert "Parou antes do fim" in capsys.readouterr().out

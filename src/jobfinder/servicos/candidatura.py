@@ -17,6 +17,7 @@ from jobfinder.dominio.candidatura import (
     texto_da_vaga,
 )
 from jobfinder.dominio.conferencia import (
+    TITULO_CONFIRMAR,
     Conferencia,
     ProblemaPortugues,
     aplicar_correcoes,
@@ -31,6 +32,7 @@ from jobfinder.dominio.curriculo_fixo import montar_curriculo, partes_fixas
 from jobfinder.dominio.curriculo_md import ler_markdown, texto_simples
 from jobfinder.dominio.erros import CorretorIndisponivel, EntradaInvalida
 from jobfinder.dominio.formulario import bloco_de_respostas
+from jobfinder.dominio.guia import itens_entre_aspas
 from jobfinder.dominio.nota import Nota, ler_avaliacao, nome_do_arquivo, saberes_de
 from jobfinder.dominio.origem import montar_origens
 from jobfinder.dominio.pessoa import Pessoa
@@ -156,19 +158,46 @@ def _ler_obrigatorio(repo: RepositorioPessoas, pessoa: Pessoa, relativo: str, di
     return texto
 
 
-def _curriculo_atual(repo: RepositorioPessoas, pessoa: Pessoa, base: str) -> tuple[str, bool]:
-    """O curriculo.md da candidatura. Se o redator escreveu corpo.md, o script monta (e grava) o
-    curriculo.md com as partes fixas (cabeçalho, Formação, Idiomas). Devolve (texto, veio do corpo.md).
-    Candidaturas antigas, sem corpo.md, usam o curriculo.md escrito inteiro pelo redator."""
+def _curriculo_montado(repo: RepositorioPessoas, pessoa: Pessoa, base: str) -> tuple[str, bool]:
+    """O currículo da candidatura, sem gravar nada. Se o redator escreveu corpo.md, junta as partes fixas
+    (cabeçalho, Formação, Idiomas). Devolve (texto, veio do corpo.md). Candidaturas antigas, sem
+    corpo.md, usam o curriculo.md escrito inteiro pelo redator."""
     corpo = repo.ler_texto(pessoa, f"{base}/{CORPO_MD}")
     if corpo is None or not corpo.strip():
         dica = "O redator (IA) ainda não escreveu os textos: rode /apply."
         return _ler_obrigatorio(repo, pessoa, f"{base}/{CURRICULO_MD}", dica), False
     fixas = partes_fixas(repo.ler_texto(pessoa, CURRICULO_BASE) or "", repo.ler_perfil(pessoa) or {})
-    curriculo = montar_curriculo(corpo, fixas)
-    if repo.ler_texto(pessoa, f"{base}/{CURRICULO_MD}") != curriculo:
+    return montar_curriculo(corpo, fixas), True
+
+
+def _curriculo_atual(repo: RepositorioPessoas, pessoa: Pessoa, base: str) -> tuple[str, bool]:
+    """Como ``_curriculo_montado``, mas grava o curriculo.md montado do corpo.md."""
+    curriculo, do_corpo = _curriculo_montado(repo, pessoa, base)
+    if do_corpo and repo.ler_texto(pessoa, f"{base}/{CURRICULO_MD}") != curriculo:
         repo.gravar_texto(pessoa, f"{base}/{CURRICULO_MD}", curriculo)
-    return curriculo, True
+    return curriculo, do_corpo
+
+
+def estado_da_conferencia(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) -> tuple[str, list[str]]:
+    """(situação da conferência, dados a confirmar), sem gravar nada. Situação "" = não conferido;
+    "desatualizada" = o texto mudou depois da conferência (ou não dá para montar o currículo)."""
+    base = f"{PASTA_CANDIDATURAS}/{pasta}"
+    conferencia = repo.ler_texto(pessoa, f"{base}/{CONFERENCIA_MD}")
+    if conferencia is None:
+        return "", []
+    situacao, marca = ler_conferencia(conferencia)
+    try:
+        curriculo, _ = _curriculo_montado(repo, pessoa, base)
+    except EntradaInvalida:
+        return "desatualizada", []
+    if marca != assinatura(curriculo, repo.ler_texto(pessoa, f"{base}/{MENSAGEM_MD}") or ""):
+        return "desatualizada", []
+    return situacao, itens_entre_aspas(conferencia, TITULO_CONFIRMAR)
+
+
+def tem_textos(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) -> bool:
+    base = f"{PASTA_CANDIDATURAS}/{pasta}"
+    return any((repo.ler_texto(pessoa, f"{base}/{nome}") or "").strip() for nome in (CORPO_MD, CURRICULO_MD))
 
 
 def _portugues(
@@ -262,8 +291,12 @@ def confirmar(
     repo.gravar_texto(
         pessoa, RESPOSTAS, atual.rstrip("\n") + "\n" + bloco_de_respostas(hoje.isoformat(), rodada, linha)
     )
-    if sim or not vaga:
-        return 0
+    return 0 if sim or not vaga else tirar_dado(repo, pessoa, item, vaga)
+
+
+def tirar_dado(repo: RepositorioPessoas, pessoa: Pessoa, item: str, vaga: str) -> int:
+    """Tira um dado negado pela pessoa dos itens curtos de lista do corpo.md (ou do curriculo.md antigo)
+    da candidatura. Devolve quantas vezes ele saiu."""
     try:
         base = f"{PASTA_CANDIDATURAS}/{achar_candidatura(repo, pessoa, vaga)}"
     except EntradaInvalida:

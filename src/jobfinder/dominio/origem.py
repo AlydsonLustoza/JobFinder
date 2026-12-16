@@ -410,6 +410,9 @@ def sem_secao(texto: str, titulo: str) -> str:
     return "\n".join(saida)
 
 
+TITULO_SEM_ORIGEM = "Sem origem"  # seção do conferencia-base.md lida pelo `jf.py perguntas`
+
+
 def texto_da_conferencia_base(resultado: ResultadoOrigem, data: str) -> str:
     """entrada/conferencia-base.md: o que o curriculo-base.md diz sem origem no currículo original,
     nas respostas da pessoa ou no formulário."""
@@ -436,7 +439,8 @@ def texto_da_conferencia_base(resultado: ResultadoOrigem, data: str) -> str:
         ]
     if confirmar:
         linhas += [
-            "## Sem origem (pergunte à pessoa; sem confirmação, o perfilador tira do texto)",
+            f"## {TITULO_SEM_ORIGEM} (a pessoa responde com python jf.py perguntas; "
+            "sem confirmação, o perfilador tira do texto)",
             "",
             *(f'- "{a.item}". Linha: {a.linha}' for a in confirmar),
             "",

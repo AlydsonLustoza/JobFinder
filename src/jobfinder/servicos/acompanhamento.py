@@ -55,6 +55,11 @@ def _candidatura(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) -> Candid
     )
 
 
+def ler_todas(repo: RepositorioPessoas, pessoa: Pessoa) -> list[Candidatura]:
+    """Todas as candidaturas preparadas, sem gravar nada."""
+    return [_candidatura(repo, pessoa, p) for p in repo.pastas(pessoa, PASTA_CANDIDATURAS)]
+
+
 def marcar_enviada(
     repo: RepositorioPessoas, pessoa: Pessoa, alvo: str, quando: str, hoje: date
 ) -> Candidatura:
@@ -90,7 +95,7 @@ def acompanhar(
     """Refaz acompanhamento.md com todas as candidaturas. Devolve (todas, pendentes)."""
     if dias < 1:
         raise EntradaInvalida("O número de dias deve ser 1 ou mais.")
-    todas = [_candidatura(repo, pessoa, p) for p in repo.pastas(pessoa, PASTA_CANDIDATURAS)]
+    todas = ler_todas(repo, pessoa)
     repo.gravar_texto(pessoa, ACOMPANHAMENTO_MD, texto_do_acompanhamento(pessoa.nome, todas, hoje, dias))
     return todas, pendentes(todas, hoje, dias)
 

@@ -68,6 +68,8 @@ python jf.py novo "Nome Completo"     # cadastra e ativa a pessoa
 4. `/apply` para preparar as candidaturas das vagas A e B. Cada uma fica em `pessoas/<id>/candidaturas/<empresa>-<cargo>-<código>/`, com `curriculo.docx` e `mensagem.md`.
 5. Depois de enviar: `python jf.py enviada <código>`; quando a empresa responder: `python jf.py retorno <código> "<resposta>"`.
 
+Em qualquer momento, `python jf.py guia` mostra o que falta fazer e o próximo passo, e diz quem faz cada um: você, o script ou a IA. As perguntas que só a pessoa pode responder (sobre o currículo, os requisitos das vagas e os dados sem origem) são feitas no terminal, uma por vez, por `python jf.py perguntas`; cada resposta é gravada na hora.
+
 Todo comando trabalha com a **pessoa ativa**: `python jf.py ativa` mostra quem é, e `python jf.py usar <id>` troca.
 
 ## Comandos
@@ -77,6 +79,8 @@ Scripts (`python jf.py <comando>`, código em [cli.py](src/jobfinder/cli.py)):
 | Comando | O que faz |
 |---|---|
 | `novo "Nome"`, `lista`, `usar <id>`, `ativa` | cadastra, lista e troca a pessoa ativa |
+| `guia` | mostra o que falta fazer e o próximo passo (não grava nada) |
+| `perguntas` | faz no terminal as perguntas pendentes e grava cada resposta na hora |
 | `curriculo` | acha o currículo e converte DOCX e PDF para texto |
 | `formulario`, `preferencias` | gera o formulário já preenchido; lê as respostas e grava o `perfil.yml` |
 | `validar`, `resumo` | confere o perfil; mostra o perfil em linguagem simples |

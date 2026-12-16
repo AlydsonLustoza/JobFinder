@@ -515,9 +515,9 @@ def texto_das_perguntas(notas: Iterable[Nota], data: str) -> str:
     linhas = [
         f"# Perguntas sobre as vagas ({data})",
         "",
-        "Gerado por `python jf.py nota`. O agente principal faz UMA pergunta por requisito, em linguagem",
-        'simples, e grava cada resposta com: `python jf.py responder "<requisito>" sim|nao "<detalhes>"`.',
-        "Depois, `python jf.py nota` refaz as notas (sem chamar a IA de novo).",
+        "Gerado por `python jf.py nota`. A pessoa responde no terminal com `python jf.py perguntas` (uma",
+        "pergunta por requisito; as notas são refeitas sem IA). Se preferir o chat, grave cada resposta com",
+        '`python jf.py responder "<requisito>" sim|nao "<detalhes>"` e rode `python jf.py nota`.',
         "",
     ]
     ordem = sorted(por_requisito.values(), key=lambda item: (-len(item[1]), normalizar(item[0])))
