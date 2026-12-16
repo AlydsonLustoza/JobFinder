@@ -31,7 +31,7 @@ Até 5 redatores ao mesmo tempo (cada um grava só na pasta da própria candidat
 
 ## 4. Conferir (script)
 
-Para cada candidatura, rode `python jf.py conferir <código>` e leia `candidaturas/<candidatura>/conferencia.md`. A situação pode ser:
+Para cada candidatura, rode `python jf.py conferir <código>` e leia `candidaturas/<candidatura>/conferencia.md`. O script já corrige sozinho os erros de acento com uma só correção possível (aparecem nos avisos); o redator só volta para o que o script não resolve. A situação pode ser:
 
 - **aprovado:** siga para o passo 6.
 - **confirmar:** há dados sem origem. Faça o passo 5 antes de qualquer correção.
@@ -46,11 +46,11 @@ Junte os itens "Confirmar com a pessoa" de todas as candidaturas e faça **uma p
 
 - **Nunca invente a resposta.** Espere a pessoa responder.
 - Para cada resposta, rode na hora: `python jf.py confirmar "<dado exatamente como no conferencia.md>" sim|nao "<onde e quando, nas palavras da pessoa>" --vaga <código>`.
-- Depois das respostas, rode `python jf.py conferir <código>` de novo. Dado confirmado passa; dado não confirmado reprova até sair do texto (redator, rodada 2).
+- Depois das respostas, rode `python jf.py conferir <código>` de novo. Dado confirmado passa. Dado não confirmado: o `confirmar` já tira o dado dos itens curtos de lista do `curriculo.md` (ex.: "- SAP" ou "- Excel, Word, SAP"); se ele ainda aparecer numa frase ou na mensagem, a conferência reprova e aí, sim, chame o redator (rodada 2).
 
 ## 6. Revisão de sentido (IA revisor, opcional)
 
-Se a pessoa quiser (pergunte uma vez, junto com o resultado da conferência), chame o agente **revisor** com a pasta e a candidatura. Ele só aponta exageros e mudanças de sentido. Grave a resposta dele, sem mudar nada, em `candidaturas/<candidatura>/revisao.md` (com a data). Se o parecer for "corrigir" e ainda houver rodada do redator disponível, chame o redator na rodada 2 passando os pontos do revisor, e rode `jf.py conferir` de novo.
+Desligada por padrão: **não ofereça**. Só se a pessoa pedir a revisão, chame o agente **revisor** com a pasta e a candidatura. Ele só aponta exageros e mudanças de sentido. Grave a resposta dele, sem mudar nada, em `candidaturas/<candidatura>/revisao.md` (com a data). Se o parecer for "corrigir" e ainda houver rodada do redator disponível, chame o redator na rodada 2 passando os pontos do revisor, e rode `jf.py conferir` de novo.
 
 ## 7. DOCX (script)
 

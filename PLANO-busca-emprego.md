@@ -12,18 +12,21 @@ Nenhum filtro é fixo: tipo de contrato, modalidade, nível, idiomas e salário 
 | 2. Busca | concluída em 2026-12-15: `buscar` (Gupy e 99jobs), `filtrar`, `link`; conferência de 20 vagas feita pelo usuário | — |
 | 3. Leitura e nota | implementada: leitor-vagas, `triar`, `nota`, `responder`, `/triar` | conferência manual das vagas A e B (meta: 80% certas, nenhum golpe) |
 | 4. Candidatura | implementada: `preparar`, `conferir`, `confirmar`, `docx`, redator, revisor, `/apply`; teste completo com 10 candidaturas de pessoas fictícias | conferência manual dos 10 primeiros currículos gerados |
-| 5. Rotina | — | `pendentes`, `/interview`, `/followup`, mais fontes, busca diária agendada no Windows |
+| 5. Rotina | em andamento (2026-12-16): `enviada`, `retorno`, `pendentes` (refaz `acompanhamento.md`) e `followup` (modelo fixo, sem IA) | `/interview`, mais fontes, busca diária agendada no Windows |
 | 6. Login | — | a decidir (seção 11) |
 
-**Pessoas:** as fictícias de teste foram removidas em 2026-12-16 (enxugamento). As conferências manuais das fases 3 e 4 precisam de novas pessoas de teste ou de uma pessoa real.
+**Pessoas:** nenhuma cadastrada. As fictícias de teste foram removidas em 2026-12-16 (enxugamento). As conferências manuais das fases 3 e 4 precisam de novas pessoas de teste ou de uma pessoa real.
 
-**Teste com uma pessoa real (2026-12-15 e 16): considerado falha pelo usuário.** Só remoto, ensino médio: 1 B, 3 C e 1 D. Muitas vagas da busca tinham mais de 30 dias ou eram presenciais. O teste gerou as regras de 2026-12-16 das seções 9 e 10. **Em aberto:** entender por que tão poucas vagas serviram antes do próximo teste real.
+**Teste com uma pessoa real (2026-12-15 e 16): considerado falha pelo usuário; encerrado em 2026-12-16 e a pasta enviada para a Lixeira do Windows.** Só remoto, CLT, júnior: de cerca de 145 vagas, 5 sobraram (1 B, 3 C e 1 D). O teste gerou as regras de 2026-12-16 das seções 9 e 10. **Diagnóstico (2026-12-16):**
+- Gupy: as vagas presenciais vieram todas da primeira rodada, feita antes de a busca usar o filtro de modalidade do site, e continuavam no arquivo bruto (guardado por 60 dias); as rodadas com o filtro só trouxeram vagas remotas. Não é um defeito atual.
+- 99jobs: as 30 vagas guardadas (25 presenciais) também eram da primeira rodada, sem o filtro no endereço; não deu para confirmar se o filtro da 99jobs funciona. **Em aberto:** conferir no próximo teste.
+- A Gupy já mostra as vagas mais novas primeiro, mas com o filtro "remoto" há poucas vagas por termo (ex.: 30 para "atendimento"); as páginas finais são de vagas antigas (40 de 61 remotas tinham mais de 30 dias). A página de busca não tem filtro de data. Mudança: a busca para de pedir páginas quando metade ou mais da página já tem mais de 30 dias.
+- Conclusão: o problema principal é a oferta pequena de vagas 100% remotas nas duas fontes para esses cargos. Caminhos: mais fontes (fase 5) e conversar com a pessoa sobre aceitar híbrido na cidade dela.
 
 **Ajuste temporário:** limite de uma busca por dia desligado (`limite_diario = false` em `[tool.jobfinder]`). Religar antes de usar com pessoas reais.
 
 **Pendências e decisões em aberto**
 - Buscar na Gupy pela cidade da pessoa (a busca traz vagas do país inteiro; a maioria sai pelo filtro de cidade).
-- Conferir também o `curriculo-base.md` gerado pelo perfilador com a trava contra invenção (no teste, o perfilador acrescentou uma palavra sem origem).
 - Testar de novo a regra de curso específico ("cursando Psicologia" para quem cursa Administração = "não tem").
 - Login por pessoa (seção 11).
 
@@ -51,7 +54,7 @@ A IA devolve **dados simples** (sim/não, listas, classificações); o script fa
     jf.py link <endereço>     (script) vaga achada pela pessoa em qualquer site
     jf.py filtrar             (script) deduplica e aplica os filtros objetivos
     /triar → leitor-vagas     (IA) só as candidatas: requisitos tem / não tem / incerto,
-                                   cargo, clareza → vagas/avaliacao/<vaga>.json
+                                   cargo → vagas/avaliacao/<vaga>.json
     jf.py nota                (script) nota A–D → vagas.csv + perguntas.md
 [3b] Requisitos incertos → uma pergunta por requisito → jf.py responder → jf.py nota
 [4] Pessoa escolhe as vagas (ou "todas A e B")
@@ -61,7 +64,8 @@ A IA devolve **dados simples** (sim/não, listas, classificações); o script fa
     jf.py confirmar           (script) resposta da pessoa sobre dado sem origem
     revisor                   (IA, opcional) só o que o script não pega
     jf.py docx <vaga>         (script) curriculo.docx
-[6] Pessoa revisa e envia. jf.py pendentes (a fazer); /followup e /interview (IA)
+    jf.py conferir-base       (script) trava contra invenção no curriculo-base.md (depois do perfilador)
+[6] Pessoa revisa e envia. jf.py enviada / retorno / pendentes / followup (script); /interview (IA)
 ```
 
 ## 3. Divisão entre script e IA
@@ -69,11 +73,11 @@ A IA devolve **dados simples** (sim/não, listas, classificações); o script fa
 | Etapa | Script (sem IA) | IA |
 |---|---|---|
 | Pessoas e pastas | cadastrar, listar, trocar, mostrar a pessoa ativa | — |
-| Setup | converter currículo; gerar e ler o formulário; gravar e validar o `perfil.yml` | lacunas do currículo, `curriculo-base.md`, listas de habilidades |
+| Setup | converter currículo; gerar e ler o formulário; gravar e validar o `perfil.yml`; conferir o `curriculo-base.md` (trava contra invenção) | lacunas do currículo, `curriculo-base.md`, listas de habilidades |
 | Busca | robôs (Gupy e 99jobs), link colado, URL e data de coleta | — |
-| Triagem | deduplicar; filtros objetivos (seção 9); nota (seção 10); perguntas agrupadas; CSVs | requisitos do texto livre; tem / não tem / incerto; cargo; clareza; golpe sutil |
+| Triagem | deduplicar; filtros objetivos (seção 9); nota (seção 10); perguntas agrupadas; CSVs; texto enxuto para a IA; clareza; empresa no campo do site | requisitos do texto livre; tem / não tem / incerto; cargo; empresa escondida no texto; golpe sutil |
 | Candidatura | pasta e `vaga.md`; trava contra invenção; empresa, cargo e palavra-chave; português (LanguageTool local); DOCX | currículo e mensagem; revisão opcional de exagero |
-| Acompanhamento | `acompanhamento.md`; candidaturas sem resposta; busca agendada | follow-up e entrevista |
+| Acompanhamento | `acompanhamento.md`; envio e resposta; candidaturas sem resposta; follow-up por modelo; busca agendada | entrevista |
 
 ## 4. Perguntas do setup (formulário fixo)
 
@@ -164,15 +168,16 @@ Reescrito a cada rodada. Nota, Status e Observações escritos à mão são pres
 | Agente | Função | Ferramentas | Modelo |
 |---|---|---|---|
 | perfilador | lê currículo, perfil e respostas; aponta lacunas; grava `curriculo-base.md` e `entrada/habilidades.yml`; nunca o `perfil.yml` | Read, Write, Glob | o mais capaz |
-| leitor-vagas | só candidatas: requisitos (tem / não tem / incerto, nome padronizado, obrigatório ou desejável, `comportamento` para soft skill), cargo (0 a 30), clareza (0 a 10), empresa identificada, exigências do texto, golpe sutil | Read, Write | Sonnet |
+| leitor-vagas | só candidatas: requisitos (tem / não tem / incerto, nome padronizado, obrigatório ou desejável, `comportamento` para soft skill), cargo (0 a 30), empresa identificada, exigências do texto, golpe sutil | Read, Write | Sonnet |
 | redator | `curriculo.md` e `mensagem.md` de UMA vaga; rodada 2 corrige o que `conferencia.md` e `revisao.md` apontam | Read, Write | Opus |
-| revisor (opcional) | exagero, mudança de sentido, tom | Read | Sonnet |
+| revisor (opcional, só se a pessoa pedir) | exagero, mudança de sentido, tom | Read | Sonnet |
 
 Cada agente recebe a pasta da pessoa, tem uma função só e grava em arquivo próprio. Arquivos compartilhados (`vagas.csv`, `acompanhamento.md`) só são escritos por script ou pelo agente principal.
 
 ### 8.1 Paralelismo e custo
 - A busca não gasta tokens.
-- leitor-vagas em lotes de 10, só candidatas; vaga já avaliada não é lida de novo.
+- leitor-vagas em lotes de 20, só candidatas, com o texto enxuto pelo script (sem emojis e sem frases só sobre benefícios ou cultura da empresa); vaga já avaliada não é lida de novo.
+- A busca para de pedir páginas de um termo quando metade ou mais da página já tem mais de 30 dias (a Gupy mostra as mais novas primeiro).
 - `/apply`: até 5 redatores ao mesmo tempo, um por vaga; no máximo 2 rodadas de correção.
 
 ### 8.2 Conferência do currículo gerado (`jf.py conferir`)
@@ -189,6 +194,8 @@ Cada agente recebe a pasta da pessoa, tem uma função só e grava em arquivo pr
 **Reprovam o texto:** algo que a pessoa disse não ter; mensagem sem a empresa ou sem o cargo; falta da palavra-chave principal; erro de ortografia, gramática ou pontuação do LanguageTool. Sugestão de estilo só avisa.
 
 **Palavra-chave principal:** o primeiro requisito obrigatório que a pessoa tem (ou o primeiro desejável), citado com o nível real da pessoa.
+
+**Correções sem IA** (2026-12-16, para evitar a rodada 2 do redator): o `conferir` corrige sozinho erro de ortografia de uma palavra com uma só sugestão que muda apenas acento ou maiúscula ("experiencia" → "experiência") e avisa no `conferencia.md`; o `confirmar ... nao --vaga` tira o dado dos itens curtos de lista do currículo ("- SAP", "- Excel, Word, SAP"; com nível, só o nível negado e os acima). Frases e a mensagem ficam para o redator.
 
 **Situações:** aprovado, confirmar, reprovado ou incompleto (o corretor não rodou). O `docx` avisa, sem impedir, se o texto não foi aprovado ou mudou depois da conferência.
 
@@ -228,8 +235,8 @@ Calculada pelo script (`jf.py nota`):
 | Cargo compatível | 30 | IA (0 a 30) |
 | Requisitos que a pessoa cumpre | 30 | script: proporção "tem" × 30, obrigatório vale o dobro; sem requisitos = 30 |
 | Salário e benefícios | 15 | script; sem informação = 7 |
-| Empresa identificada | 15 | script; "não identificada" = 0 |
-| Clareza da vaga | 10 | IA (0 a 10) |
+| Empresa identificada | 15 | script (nome no campo do site, sem "não divulgada") e IA (o texto não esconde quem contrata); se um dos dois disser que não, 0 |
+| Clareza da vaga | 10 | script (2026-12-16): 10 × itens explicados ÷ 7 (tarefas, requisitos, horário, benefícios, salário, local, contrato), pelos campos do site ou pelo texto |
 
 A = 80+, B = 65–79, C = 50–64, D = abaixo de 50. Só A e B seguem para a candidatura.
 - Vaga "verificar" nunca recebe A.

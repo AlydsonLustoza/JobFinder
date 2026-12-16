@@ -18,11 +18,14 @@ from jobfinder.dominio.candidatura import (
 )
 from jobfinder.dominio.conferencia import (
     ProblemaPortugues,
+    aplicar_correcoes,
     assinatura,
     conferir_textos,
+    correcoes_seguras,
     filtrar_portugues,
     ler_conferencia,
     texto_da_conferencia,
+    tirar_dado_negado,
 )
 from jobfinder.dominio.erros import EntradaInvalida
 from jobfinder.dominio.nota import FIM_DO_TEXTO, Nota, ler_avaliacao, saberes_de
@@ -247,3 +250,51 @@ def test_soft_skill_da_vaga_entra_no_texto_sem_outra_origem() -> None:
     curriculo = CURRICULO + "- Proatividade e Garra\n"
     c = conferir_textos(d, curriculo, MENSAGEM, origens(), portugues=[])
     assert c.do_tipo("confirmar") == [] and c.situacao == "aprovado"
+
+
+# ---- correções feitas pelo script, sem o redator ------------------------------------------------------
+
+
+def _typo(trecho: str, *sugestoes: str, categoria: str = "TYPOS") -> ProblemaPortugues:
+    return ProblemaPortugues("R", categoria, "Erro.", trecho, sugestoes)
+
+
+def test_correcoes_seguras_so_acento_e_maiuscula() -> None:
+    problemas = [
+        _typo("experiencia", "experiência"),
+        _typo("brasil", "Brasil"),
+        _typo("atendimeto", "atendimento"),  # muda letra: fica para o redator
+        _typo("tecnico", "técnico", "técnica"),  # duas sugestões
+        _typo("Excel avancado", "Excel avançado"),  # mais de uma palavra
+        _typo("voce", "você", categoria="GRAMMAR"),
+    ]
+    assert correcoes_seguras(problemas) == {"experiencia": "experiência", "brasil": "Brasil"}
+
+
+def test_aplicar_correcoes_troca_palavra_inteira() -> None:
+    texto = "## Resumo\n\nexperiencia e experienciação; experiencia."
+    assert aplicar_correcoes(texto, {"experiencia": "experiência"}) == (
+        "## Resumo\n\nexperiência e experienciação; experiência."
+    )
+
+
+@pytest.mark.parametrize(
+    ("curriculo", "dado", "esperado", "tirados"),
+    [
+        ("- SAP\n- Word", "SAP", "- Word", 1),
+        ("- Excel intermediário, SAP; Word", "sap", "- Excel intermediário, Word", 1),
+        ("- **SAP**", "SAP", "", 1),
+        (
+            "- Usei SAP todos os dias no controle de estoque",
+            "SAP",
+            "- Usei SAP todos os dias no controle de estoque",
+            0,
+        ),
+        ("Resumo com SAP.", "SAP", "Resumo com SAP.", 0),
+        ("- Excel intermediário", "Excel avançado", "- Excel intermediário", 0),
+        ("- Excel avançado, Word", "Excel intermediário", "- Word", 1),
+        ("- Excel básico", "Excel", "", 1),
+    ],
+)
+def test_tirar_dado_negado(curriculo: str, dado: str, esperado: str, tirados: int) -> None:
+    assert tirar_dado_negado(curriculo, dado) == (esperado, tirados)

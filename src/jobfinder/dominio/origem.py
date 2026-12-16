@@ -391,3 +391,61 @@ def _tem_numero(numero: str, vocabulario: Vocabulario) -> bool:
 
 def _tem_palavra(palavra: str, vocabulario: Vocabulario) -> bool:
     return vocabulario.tem_palavra(palavra)
+
+
+# ---- conferência do curriculo-base.md (escrito pelo perfilador) ------------------------------------------
+
+SECAO_DE_CONTROLE = "Origem dos dados"  # seção de controle do perfilador: não é texto do currículo
+
+
+def sem_secao(texto: str, titulo: str) -> str:
+    """O Markdown sem a seção ``## titulo`` (até a próxima seção ``## ``)."""
+    saida: list[str] = []
+    pulando = False
+    for linha in texto.splitlines():
+        if linha.strip().startswith("## "):
+            pulando = normalizar(linha.strip()[3:]) == normalizar(titulo)
+        if not pulando:
+            saida.append(linha)
+    return "\n".join(saida)
+
+
+def texto_da_conferencia_base(resultado: ResultadoOrigem, data: str) -> str:
+    """entrada/conferencia-base.md: o que o curriculo-base.md diz sem origem no currículo original,
+    nas respostas da pessoa ou no formulário."""
+    confirmar = resultado.do_tipo("confirmar")
+    negados = resultado.do_tipo("negado")
+    so_respostas = resultado.do_tipo("so_respostas")
+    situacao = "reprovado" if negados else ("confirmar" if confirmar else "aprovado")
+    linhas = [
+        "# Conferência do currículo base",
+        "",
+        "Gerado por `python jf.py conferir-base`. Regras fixas, sem IA (trava contra invenção, seção 8.2 do"
+        " plano), comparando o `curriculo-base.md` com o currículo original, as respostas e o formulário.",
+        "",
+        f"- situação: **{situacao}**",
+        f"- data: {data}",
+        "",
+    ]
+    if negados:
+        linhas += [
+            "## A pessoa disse que não tem (tire do currículo base)",
+            "",
+            *(f'- "{a.item}". Linha: {a.linha}' for a in negados),
+            "",
+        ]
+    if confirmar:
+        linhas += [
+            "## Sem origem (pergunte à pessoa; sem confirmação, o perfilador tira do texto)",
+            "",
+            *(f'- "{a.item}". Linha: {a.linha}' for a in confirmar),
+            "",
+        ]
+    if so_respostas:
+        linhas += [
+            "## Veio só das respostas (ok)",
+            "",
+            *(f'- "{a.item}" ({a.rodada})' for a in so_respostas),
+            "",
+        ]
+    return "\n".join(linhas)

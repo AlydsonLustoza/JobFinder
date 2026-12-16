@@ -66,8 +66,6 @@ def dados_ia(**mudancas: Any) -> dict[str, Any]:
         ],
         "cargo": 28,
         "cargo_motivo": "cargo desejado",
-        "clareza": 9,
-        "empresa_identificada": True,
         "exige": {
             "escolaridade": "superior_cursando",
             "idiomas": [],
@@ -97,7 +95,6 @@ class TestLerAvaliacao:
         ("mudancas", "problema"),
         [
             ({"cargo": 31}, "'cargo' deve ser um número inteiro de 0 a 30"),
-            ({"clareza": True}, "'clareza'"),
             ({"vaga": ""}, "falta 'vaga'"),
             ({"empresa_identificada": "sim"}, "'empresa_identificada' deve ser true ou false"),
             ({"requisitos": "Excel"}, "'requisitos' deve ser uma lista"),
@@ -163,7 +160,7 @@ class TestNota:
             nota.pontos.salario,
             nota.pontos.empresa,
             nota.pontos.clareza,
-        ) == (28, 30, 15, 15, 9)
+        ) == (28, 30, 15, 15, 6)  # clareza: requisitos, salário, local e contrato
         assert (nota.letra, nota.status) == ("A", "novo")
 
     def test_requisitos_pesam_obrigatorio_em_dobro(self) -> None:
@@ -181,7 +178,10 @@ class TestNota:
         assert (nota.pontos.requisitos, nota.pontos.salario) == (30, 7)
 
     def test_empresa_nao_identificada(self) -> None:
-        assert nota_de(dados_ia(empresa_identificada=False)).pontos.empresa == 0
+        assert nota_de(dados_ia(empresa_identificada=False)).pontos.empresa == 0  # a IA viu "empresa cliente"
+        assert nota_de(dados_ia(empresa_identificada=True)).pontos.empresa == 15
+        sem_nome = Avaliacao(replace(VAGA, empresa=""))
+        assert nota_de(dados_ia(), filtro_av=sem_nome).pontos.empresa == 0
         oculta = Avaliacao(VAGA, alertas=("empresa não identificada ('Não informada'): confira",))
         nota = nota_de(dados_ia(), filtro_av=oculta)
         assert nota.pontos.empresa == 0 and nota.status == "verificar"

@@ -372,13 +372,8 @@ class _CorretorSemErros:
         return []
 
 
-def test_candidatura_pela_linha_de_comando(
-    tmp_path: Path,
-    internet_falsa: SessaoFalsa,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(cli, "CorretorLanguageTool", _CorretorSemErros)
+def _vaga_lida(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[Path, str]:
+    """Ana Lima com uma vaga da Gupy já lida pela IA (nota A). Devolve (pasta da pessoa, código da vaga)."""
     rodar(tmp_path, "novo", "Ana Lima")
     pasta = tmp_path / "pessoas" / "ana-lima"
     gravar_yaml(pasta / "perfil.yml", {**PERFIL_ANA, "palavras_chave": ["Excel"]})
@@ -389,7 +384,7 @@ def test_candidatura_pela_linha_de_comando(
     assert "Nenhuma vaga com nota A ou B" in capsys.readouterr().out
     assert rodar(tmp_path, "buscar", "gupy") == 0
     nome = nome_do_arquivo("gupy:101")
-    avaliacao = {
+    avaliacao = {  # clareza e empresa_identificada antigos: aceitos e ignorados (agora são do script)
         "vaga": "gupy:101",
         "requisitos": [{"nome": "Excel", "obrigatorio": True, "situacao": "tem", "origem": "perfil"}],
         "cargo": 26,
@@ -401,6 +396,20 @@ def test_candidatura_pela_linha_de_comando(
     (pasta / "vagas" / "avaliacao").mkdir()
     (pasta / "vagas" / "avaliacao" / f"{nome}.json").write_text(json.dumps(avaliacao), encoding="utf-8")
     capsys.readouterr()
+    return pasta, nome
+
+
+MENSAGEM_ANA = "Assunto: Candidatura para Auxiliar Administrativo\n\nOlá, Empresa Exemplo!\n\nAna Lima"
+
+
+def test_candidatura_pela_linha_de_comando(
+    tmp_path: Path,
+    internet_falsa: SessaoFalsa,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "CorretorLanguageTool", _CorretorSemErros)
+    pasta, nome = _vaga_lida(tmp_path, capsys)
 
     assert rodar(tmp_path, "preparar") == 0
     assert nome in capsys.readouterr().out
@@ -414,10 +423,7 @@ def test_candidatura_pela_linha_de_comando(
     assert rodar(tmp_path, "conferir", nome) == 1
     assert "O redator (IA) ainda não escreveu" in capsys.readouterr().out
     (candidatura / "curriculo.md").write_text("# Ana Lima\n\n- Excel e SAP\n", encoding="utf-8")
-    (candidatura / "mensagem.md").write_text(
-        "Assunto: Candidatura para Auxiliar Administrativo\n\nOlá, Empresa Exemplo!\n\nAna Lima",
-        encoding="utf-8",
-    )
+    (candidatura / "mensagem.md").write_text(MENSAGEM_ANA, encoding="utf-8")
     assert rodar(tmp_path, "conferir", nome) == 1
     saida = capsys.readouterr().out
     assert "Situação: CONFIRMAR" in saida and 'CONFIRMAR com a pessoa: "SAP"' in saida
@@ -432,3 +438,50 @@ def test_candidatura_pela_linha_de_comando(
     assert (candidatura / "curriculo.docx").exists()
     assert rodar(tmp_path, "confirmar", "Trello", "nao") == 0
     assert "NÃO confirmado" in capsys.readouterr().out
+
+
+def test_confirmar_e_acompanhamento_pela_linha_de_comando(
+    tmp_path: Path,
+    internet_falsa: SessaoFalsa,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pasta, nome = _vaga_lida(tmp_path, capsys)
+    assert rodar(tmp_path, "preparar", nome) == 0
+    candidatura = pasta / "candidaturas" / f"empresa-exemplo-auxiliar-administrativo-{nome}"
+
+    # "não" com --vaga: o script tira o dado dos itens curtos de lista
+    (candidatura / "curriculo.md").write_text("# Ana Lima\n\n- Excel, Trello\n", encoding="utf-8")
+    assert rodar(tmp_path, "confirmar", "Trello", "nao", "--vaga", nome) == 0
+    assert "tirou o dado de 1 item(ns)" in capsys.readouterr().out
+    assert (candidatura / "curriculo.md").read_text(encoding="utf-8") == "# Ana Lima\n\n- Excel\n"
+
+    # fase 5: envio, pendentes, follow-up e resposta da empresa
+    assert rodar(tmp_path, "pendentes") == 0
+    saida = capsys.readouterr().out
+    assert "ainda não enviadas (1)" in saida and "Nenhuma candidatura sem resposta" in saida
+    assert rodar(tmp_path, "enviada", nome, "2020-01-01") == 0
+    assert "enviada em 2020-01-01" in capsys.readouterr().out
+    assert rodar(tmp_path, "pendentes", "--dias", "3") == 0
+    assert f"{nome}: Auxiliar Administrativo" in capsys.readouterr().out
+    assert rodar(tmp_path, "followup", nome) == 0
+    assert "followup.md" in capsys.readouterr().out and (candidatura / "followup.md").exists()
+    assert rodar(tmp_path, "retorno", nome, "chamou", "para", "entrevista") == 0
+    assert "respondeu: chamou para entrevista" in capsys.readouterr().out
+    assert rodar(tmp_path, "pendentes") == 0
+    assert "respondida em" in (pasta / "acompanhamento.md").read_text(encoding="utf-8")
+
+
+def test_conferir_base_pela_linha_de_comando(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    pasta = tmp_path / "pessoas" / "ana-lima"
+    gravar_yaml(pasta / "perfil.yml", PERFIL_ANA)
+    (pasta / "entrada" / "curriculo.txt").write_text("Ana Lima\nExcel básico\n", encoding="utf-8")
+    (pasta / "curriculo-base.md").write_text(
+        "# Ana Lima\n\n## Ferramentas\n\n- Excel básico\n", encoding="utf-8"
+    )
+    capsys.readouterr()
+    assert rodar(tmp_path, "conferir-base") == 0
+    assert "Tudo o que o currículo base diz tem origem" in capsys.readouterr().out
+    (pasta / "curriculo-base.md").write_text("# Ana Lima\n\n## Ferramentas\n\n- SAP\n", encoding="utf-8")
+    assert rodar(tmp_path, "conferir-base") == 1
+    assert 'SEM ORIGEM: "SAP"' in capsys.readouterr().out

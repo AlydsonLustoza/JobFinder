@@ -25,7 +25,7 @@ Prioridade: código claro e testado, depois seguro, e só então otimizar o que 
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict`, `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 425 testes, 98%).
+- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 470 testes, 98%).
 - Mensagens pela biblioteca `logging`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; stack trace só com `--debug`.
 - Ambiente isolado com `uv` (`.venv`), dependências fixadas em `uv.lock`.
 
@@ -51,8 +51,8 @@ python -m uv run pip-audit
 
 ## Situação atual (2026-12-16)
 
-- Fases 1 (Base) e 2 (Busca) concluídas. Fases 3 (leitura e nota) e 4 (candidatura) implementadas; faltam as conferências manuais (vagas A e B; 10 primeiros currículos).
-- Nenhuma pessoa fictícia cadastrada (removidas em 2026-12-16). O teste com uma pessoa real (2026-12-15 e 16) foi considerado falha pelo usuário; os dados dela ficam só em `pessoas/`.
+- Fases 1 (Base) e 2 (Busca) concluídas. Fases 3 (leitura e nota) e 4 (candidatura) implementadas; faltam as conferências manuais (vagas A e B; 10 primeiros currículos). Fase 5: `enviada`, `retorno`, `pendentes` e `followup` prontos (script); falta `/interview`.
+- Nenhuma pessoa cadastrada. As fictícias foram removidas em 2026-12-16; o teste com uma pessoa real (2026-12-15 e 16, considerado falha) foi encerrado e a pasta dela enviada para a Lixeira em 2026-12-16. Diagnóstico na seção 0 do plano.
 - Ajuste temporário ativo: limite de uma busca por dia desligado (ver Regras fixas).
 
 ## Uma pessoa por vez (muito importante)
@@ -86,15 +86,15 @@ python -m uv run pip-audit
 | `info.yml` | `jf.py novo` |
 | `entrada/` | a pessoa (currículo original, formulário respondido); `curriculo` (`curriculo.txt`); `formulario` (`formulario.md`); perfilador (`analise.md`, `habilidades.yml`); `preferencias`, `responder`, `confirmar` e agente principal (`respostas.md`, só acrescentando); `responder` (`requisitos.yml`) |
 | `perfil.yml` | só `jf.py preferencias` (formulário + `entrada/habilidades.yml`); segue `modelos/perfil-modelo.yml` |
-| `curriculo-base.md` | perfilador |
+| `curriculo-base.md` | perfilador (conferido por `conferir-base` → `entrada/conferencia-base.md`) |
 | `vagas/bruto/` | `buscar` e `link` (`<fonte>.json`, 60 dias; `link.json`; `controle.json`; `detalhes.json`) |
 | `vagas/candidatas.json`, `vagas/descartadas.csv` | `filtrar` |
 | `vagas/vagas.csv` (Excel; ";", UTF-8 com BOM) | `filtrar` e `nota`; Nota, Observações e status escritos à mão são preservados |
 | `vagas/avaliacao/entrada/<vaga>.md` | `triar` |
 | `vagas/avaliacao/<vaga>.json` | leitor-vagas |
 | `vagas/perguntas.md` | `nota` |
-| `candidaturas/<empresa>-<cargo>-<código>/` | `preparar` (`vaga.md`, `vaga.json`); redator (`curriculo.md`, `mensagem.md`); `conferir` (`conferencia.md`); agente principal (`revisao.md`, opcional); `docx` (`curriculo.docx`) |
-| `acompanhamento.md` | agente principal ou script, nunca um agente paralelo |
+| `candidaturas/<empresa>-<cargo>-<código>/` | `preparar` (`vaga.md`, `vaga.json`); redator (`curriculo.md`, `mensagem.md`); `conferir` (`conferencia.md`; corrige acentos em `curriculo.md` e `mensagem.md`); `confirmar` (tira dado negado de itens de lista do `curriculo.md`); agente principal (`revisao.md`, opcional); `docx` (`curriculo.docx`); `enviada`, `retorno` (`acompanhamento.json`); `followup` (`followup.md`) |
+| `acompanhamento.md` | `pendentes` (refeito a partir dos `acompanhamento.json`), nunca um agente paralelo |
 
 Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesmo arquivo.
 
@@ -103,9 +103,9 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 | Agente | Função | Modelo |
 |---|---|---|
 | perfilador | lê currículo, perfil e respostas; aponta lacunas; grava `curriculo-base.md` e `entrada/habilidades.yml` (nunca o `perfil.yml`) | o mais capaz |
-| leitor-vagas | só vagas que passaram nos filtros: requisitos (tem / não tem / incerto), cargo (0 a 30), clareza (0 a 10), empresa identificada, exigências do texto, golpe sutil | Sonnet |
+| leitor-vagas | só vagas que passaram nos filtros: requisitos (tem / não tem / incerto), cargo (0 a 30), empresa identificada, exigências do texto, golpe sutil (a clareza é do script) | Sonnet |
 | redator | `curriculo.md` e `mensagem.md` para UMA vaga, só com currículo base e respostas; rodada 2 corrige o que `conferencia.md` aponta | Opus |
-| revisor (opcional) | só exagero ou mudança de sentido; não tem Write | Sonnet |
+| revisor (opcional, só se a pessoa pedir) | só exagero ou mudança de sentido; não tem Write | Sonnet |
 
 ## Scripts: `python jf.py <comando>`
 
@@ -118,19 +118,22 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 | `buscar [fonte]` | robôs da Gupy e da 99jobs para os cargos desejados (com o filtro de modalidade do site), descrição da 99jobs e filtro. Teste sem pessoa: `--teste "cargo" --saida <pasta>` (fora de `pessoas/`) |
 | `filtrar` | deduplica e aplica os filtros de novo (ex.: depois de mudar o perfil) |
 | `link <endereço>` | lê a página de uma vaga achada pela pessoa e filtra |
-| `triar` | prepara as vagas que o leitor-vagas ainda não leu, em lotes de 10 |
+| `triar` | prepara as vagas que o leitor-vagas ainda não leu, em lotes de 20 |
 | `nota` | nota A–D, status no `vagas.csv` e perguntas em `perguntas.md` |
 | `responder "<requisito>" sim\|nao [detalhes]` | grava a resposta da pessoa; a nota é refeita sem IA |
 | `preparar [<código> ...] [--ab] [--forcar]` | sem código: lista as vagas A e B; com código: cria a pasta da candidatura (só A ou B, salvo `--forcar`) |
-| `conferir <código>` | trava contra invenção, empresa e cargo, palavra-chave, português → `conferencia.md` |
-| `confirmar "<dado>" sim\|nao [detalhes] [--vaga <código>]` | grava a resposta sobre um dado sem origem |
+| `conferir <código>` | trava contra invenção, empresa e cargo, palavra-chave, português → `conferencia.md`; corrige sozinho erro de acento com uma só correção |
+| `confirmar "<dado>" sim\|nao [detalhes] [--vaga <código>]` | grava a resposta sobre um dado sem origem; "não" com `--vaga` já tira o dado dos itens curtos de lista do currículo |
 | `docx <código>` | gera `curriculo.docx`; avisa se o texto não foi aprovado ou mudou depois da conferência |
-| `pendentes` | a fazer: candidaturas sem resposta há mais de X dias |
+| `conferir-base` | trava contra invenção no `curriculo-base.md` (original, respostas e formulário) → `entrada/conferencia-base.md` |
+| `enviada <código> [AAAA-MM-DD]`, `retorno <código> "<resposta>"` | registra o envio (feito pela pessoa) e a resposta da empresa em `acompanhamento.json` |
+| `pendentes [--dias N]` | candidaturas sem resposta há mais de N dias (padrão 7); refaz `acompanhamento.md` |
+| `followup <código>` | rascunho de follow-up por modelo fixo, sem IA → `followup.md` |
 
 ## Comandos
 
 - `/pessoa`: lista, cadastra (`/pessoa nova Nome`) ou troca (`/pessoa <id>`) a pessoa ativa.
-- `/setup [id]`: currículo → formulário (`formulario` + `preferencias`) → perfilador (análise, perguntas, geração) → `preferencias` de novo → `validar` e `resumo`.
+- `/setup [id]`: currículo → formulário (`formulario` + `preferencias`) → perfilador (análise, perguntas, geração) → `preferencias` de novo → `conferir-base` → `validar` e `resumo`.
 - `/triar`: `triar` → leitor-vagas por lote → `nota` → uma pergunta por requisito incerto → `responder` → `nota`.
 - `/apply [códigos|ab]`: escolha das vagas → `preparar` → redator (até 5 ao mesmo tempo) → `conferir` → uma pergunta por dado sem origem → `confirmar` → redator rodada 2 (máximo 2 rodadas) → revisor (opcional) → `docx`.
-- `/interview`, `/followup`: fase 5, ainda não implementados. A busca (`buscar`, `filtrar`, `link`) é por script, sem comando de IA.
+- `/interview`: fase 5, ainda não implementado. O follow-up é por script (`followup`), sem IA. A busca (`buscar`, `filtrar`, `link`) é por script, sem comando de IA.

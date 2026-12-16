@@ -9,12 +9,23 @@ from jobfinder.contratos import RepositorioPessoas
 from jobfinder.dominio import formulario as regras
 from jobfinder.dominio.erros import EntradaInvalida
 from jobfinder.dominio.nota import registrar_resposta
+from jobfinder.dominio.origem import (
+    SECAO_DE_CONTROLE,
+    ResultadoOrigem,
+    Vocabulario,
+    conferir_origem,
+    montar_origens,
+    sem_secao,
+    texto_da_conferencia_base,
+)
 from jobfinder.dominio.perfil import Validacao, validar_perfil
 from jobfinder.dominio.pessoa import Pessoa
 
 FORMULARIO = "entrada/formulario.md"
 RESPOSTAS = "entrada/respostas.md"
 HABILIDADES = "entrada/habilidades.yml"
+CURRICULO_BASE = "curriculo-base.md"
+CONFERENCIA_BASE = "entrada/conferencia-base.md"
 CABECALHO_RESPOSTAS = (
     "# Respostas da pessoa\n\n"
     "Tudo o que a pessoa respondeu, com a data e a rodada. Vale como origem dos dados, "
@@ -112,3 +123,32 @@ def responder(
     bloco = regras.bloco_de_respostas(hoje.isoformat(), "perguntas sobre as vagas", linha)
     repo.gravar_texto(pessoa, RESPOSTAS, atual.rstrip("\n") + "\n" + bloco)
     repo.gravar_texto(pessoa, REQUISITOS_RESPONDIDOS, novo_yml)
+
+
+# ---- trava contra invenção no curriculo-base.md ------------------------------------------------------
+
+
+def conferir_base(repo: RepositorioPessoas, pessoa: Pessoa, hoje: date) -> ResultadoOrigem:
+    """Confere o curriculo-base.md escrito pelo perfilador: todo nome, número, data, e-mail e site
+    precisa estar no currículo original, nas respostas ou no formulário. Grava entrada/conferencia-base.md."""
+    base = repo.ler_texto(pessoa, CURRICULO_BASE)
+    if not base:
+        raise EntradaInvalida("Ainda não há curriculo-base.md. Rode o /setup (perfilador, etapa gerar).")
+    original = _texto_do_curriculo(repo, pessoa)
+    if not original:
+        raise EntradaInvalida(
+            "Não achei o texto do currículo original (entrada/curriculo.txt). Rode: python jf.py curriculo. "
+            "Se o currículo é um PDF de imagem, a conferência do currículo base fica manual."
+        )
+    perfil = repo.ler_perfil(pessoa) or {}
+    origens = montar_origens(original, repo.ler_texto(pessoa, RESPOSTAS) or "", perfil)
+    cargos = " ".join(str(c) for c in perfil.get("cargos_desejados") or [])
+    resultado = conferir_origem(
+        sem_secao(base, SECAO_DE_CONTROLE),
+        "currículo base",
+        origens,
+        extras=Vocabulario.de_texto(cargos),  # os cargos desejados (formulário) podem ir no Objetivo
+        secoes_com_extras=("Objetivo",),
+    )
+    repo.gravar_texto(pessoa, CONFERENCIA_BASE, texto_da_conferencia_base(resultado, hoje.isoformat()))
+    return resultado

@@ -13,7 +13,7 @@ Execute o /triar do JobFinder seguindo as regras do `CLAUDE.md`. Script primeiro
 
 ## 1. Preparar a leitura (script)
 
-Rode `python jf.py triar`. Ele aplica os filtros, grava o texto de cada vaga que a IA ainda não leu em `<pasta>vagas/avaliacao/entrada/` e mostra os lotes (até 10 vagas cada).
+Rode `python jf.py triar`. Ele aplica os filtros, grava o texto de cada vaga que a IA ainda não leu em `<pasta>vagas/avaliacao/entrada/` e mostra os lotes (até 20 vagas cada).
 - Se disser que não há vagas esperando leitura, pule para o passo 3.
 
 ## 2. Ler as vagas (IA)

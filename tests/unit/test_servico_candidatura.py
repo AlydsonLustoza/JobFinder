@@ -143,12 +143,17 @@ def test_conferir_confirmar_e_docx(
     assert corretor.textos[0].startswith("Ana Lima") and "Assunto" in corretor.textos[1]
     assert "- situação: **confirmar**" in (pasta / "conferencia.md").read_text(encoding="utf-8")
 
-    candidatura.confirmar(repo, pessoa, " SAP ", sim=False, detalhes="nunca usei", hoje=HOJE, vaga=CODIGO)
+    tirados = candidatura.confirmar(
+        repo, pessoa, " SAP ", sim=False, detalhes="nunca usei", hoje=HOJE, vaga=CODIGO
+    )
     respostas = (pessoa.pasta / "entrada" / "respostas.md").read_text(encoding="utf-8")
     assert (
         f"confirmação de dado do currículo (vaga {CODIGO})" in respostas
         and "- SAP: não. nunca usei" in respostas
     )
+    # o script já tirou o item de lista "- SAP"; se o redator puser de volta, a conferência reprova
+    assert tirados == 1 and (pasta / "curriculo.md").read_text(encoding="utf-8") == CURRICULO
+    (pasta / "curriculo.md").write_text(CURRICULO + "- SAP\n", encoding="utf-8")
     _, c = candidatura.conferir(repo, pessoa, CODIGO, CorretorFalso(), HOJE)
     assert c.situacao == "reprovado" and "SAP" in c.reprovacoes[0]
 
@@ -197,3 +202,38 @@ def test_achar_e_ler_candidatura(
         candidatura.ler_candidatura(repo, pessoa, dados.pasta)
     with pytest.raises(EntradaInvalida, match="Diga qual"):
         candidatura.confirmar(repo, pessoa, "  ", sim=True, detalhes="", hoje=date(2026, 12, 15))
+
+
+def test_confirmar_nao_sem_candidatura_nao_mexe_em_nada(
+    ambiente: tuple[RepositorioPessoasArquivos, Pessoa, ArmazemEmMemoria],
+) -> None:
+    repo, pessoa, _ = ambiente
+    assert candidatura.confirmar(repo, pessoa, "SAP", sim=False, detalhes="", hoje=HOJE, vaga="xyz") == 0
+    dados = preparar(ambiente)
+    assert candidatura.confirmar(repo, pessoa, "SAP", sim=False, detalhes="", hoje=HOJE, vaga=CODIGO) == 0
+    assert candidatura.confirmar(repo, pessoa, "SAP", sim=True, detalhes="", hoje=HOJE, vaga=CODIGO) == 0
+    assert not (pessoa.pasta / "candidaturas" / dados.pasta / "curriculo.md").exists()
+
+
+def test_conferir_corrige_acentos(
+    ambiente: tuple[RepositorioPessoasArquivos, Pessoa, ArmazemEmMemoria],
+) -> None:
+    repo, pessoa, _ = ambiente
+    dados = preparar(ambiente)
+    pasta = pessoa.pasta / "candidaturas" / dados.pasta
+    (pasta / "curriculo.md").write_text(
+        CURRICULO + "\n## Resumo\n\nexperiencia com clientes\n", encoding="utf-8"
+    )
+    (pasta / "mensagem.md").write_text(MENSAGEM, encoding="utf-8")
+
+    @dataclass
+    class CorretorDeAcento(CorretorFalso):
+        def verificar(self, texto: str) -> list[ProblemaPortugues]:
+            if "experiencia" not in texto:
+                return []
+            return [ProblemaPortugues("X", "TYPOS", "Erro de ortografia.", "experiencia", ("experiência",))]
+
+    _, c = candidatura.conferir(repo, pessoa, CODIGO, CorretorDeAcento(), HOJE)
+    assert "experiência com clientes" in (pasta / "curriculo.md").read_text(encoding="utf-8")
+    assert c.corrigidos == ("experiencia -> experiência",) and not c.portugues
+    assert "o script corrigiu acentos" in (pasta / "conferencia.md").read_text(encoding="utf-8")

@@ -46,6 +46,8 @@ Chame o subagente `perfilador` com: "pasta: <pasta>; etapa: gerar; currículo: <
 
 Depois rode `python jf.py preferencias` de novo: o script junta as habilidades ao `perfil.yml`. Se der erro em `habilidades.yml`, chame o perfilador de novo (etapa `gerar`) com a mensagem de erro, no máximo 2 vezes.
 
+Rode `python jf.py conferir-base` (trava contra invenção no currículo base, sem IA). Se apontar dado sem origem, pergunte à pessoa, uma pergunta por dado. Grave cada resposta no fim de `<pasta>entrada/respostas.md` (bloco `## AAAA-MM-DD, setup (conferência do currículo base)`, linhas `- <dado>: sim. <detalhes>` ou `- <dado>: não.`), chame o perfilador (etapa `gerar`) uma vez para refazer o currículo base e rode `conferir-base` de novo. Se a pessoa disse que não tem algo, o perfilador tira do texto.
+
 ## 6. Conferência
 
 1. Rode `python jf.py validar`. Se aparecer ERRO, explique e corrija pelo formulário (e rode `preferencias` de novo).

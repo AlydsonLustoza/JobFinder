@@ -1,10 +1,10 @@
 """Nota de aderência A–D (seção 10 do plano) e requisitos incertos (seção 10.1).
 
 A IA (agente leitor-vagas) só devolve dados simples, gravados em vagas/avaliacao/<vaga>.json:
-requisitos (tem / não tem / incerto), nota do cargo (0 a 30), clareza (0 a 10), se a empresa
-é identificada, o que a vaga exige só no texto (escolaridade, idioma, nível, contrato,
-modalidade) e sinais sutis de golpe. Este módulo confere esses dados, aplica as respostas da
-pessoa e soma a nota. Quem decide é o script.
+requisitos (tem / não tem / incerto), nota do cargo (0 a 30), o que a vaga exige só no texto
+(escolaridade, idioma, nível, contrato, modalidade), se a empresa é identificada e sinais sutis de
+golpe. A clareza é do script (dominio/descricao.py), que também confere a empresa. Este módulo
+confere os dados da IA, aplica as respostas da pessoa e soma a nota. Quem decide é o script.
 """
 
 import hashlib
@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 import yaml
 
+from jobfinder.dominio.descricao import clareza, empresa_identificada, enxugar
 from jobfinder.dominio.erros import EntradaInvalida
 from jobfinder.dominio.filtros import Avaliacao, salario_informado
 from jobfinder.dominio.perfil import (
@@ -35,7 +36,6 @@ REQUISITOS_MAXIMO = 30
 SALARIO_INFORMADO = 15
 SALARIO_SEM_INFORMACAO = 7
 EMPRESA_IDENTIFICADA = 15
-CLAREZA_MAXIMA = 10
 PESO_OBRIGATORIO = 2
 PESO_DESEJAVEL = 1
 LETRAS: tuple[tuple[int, str], ...] = ((80, "A"), (65, "B"), (50, "C"), (0, "D"))
@@ -99,8 +99,9 @@ class AvaliacaoIA:
     vaga: str  # id da vaga
     requisitos: tuple[Requisito, ...]
     cargo: int  # 0 a 30
-    clareza: int  # 0 a 10
-    empresa_identificada: bool
+    # False: a IA viu que quem contrata não aparece (ex.: "empresa cliente do ramo X", agência).
+    # None: a avaliação não diz (vale só a checagem do script).
+    empresa_identificada: bool | None = None
     exige: Exigencias = field(default_factory=Exigencias)
     golpe: str = ""  # motivo, se a IA viu sinal sutil de golpe
     cargo_motivo: str = ""
@@ -199,14 +200,14 @@ def ler_avaliacao(dados: object, origem: str) -> AvaliacaoIA:
     if not vaga:
         problemas.append("falta 'vaga' (o id da vaga)")
     empresa = dados.get("empresa_identificada")
-    if not isinstance(empresa, bool):
+    if empresa is not None and not isinstance(empresa, bool):
         problemas.append("'empresa_identificada' deve ser true ou false")
+        empresa = None
     avaliacao = AvaliacaoIA(
         vaga=vaga,
         requisitos=_requisitos(dados.get("requisitos"), problemas),
         cargo=_inteiro(dados, "cargo", CARGO_MAXIMO, problemas),
-        clareza=_inteiro(dados, "clareza", CLAREZA_MAXIMA, problemas),
-        empresa_identificada=empresa is True,
+        empresa_identificada=empresa,
         exige=_exigencias(dados.get("exige"), problemas),
         golpe=_texto(dados, "golpe", problemas),
         cargo_motivo=_texto(dados, "cargo_motivo", problemas),
@@ -419,13 +420,14 @@ def calcular_nota(filtro: Avaliacao, ia: AvaliacaoIA, perfil: Mapping[str, Any],
         return Nota(vaga, None, "", tuple(descarte), tuple(alertas))
     if incertos:
         return Nota(vaga, None, "", (), tuple(alertas), incertos)
-    empresa_oculta = any("empresa não" in a for a in filtro.alertas)
     pontos = Pontos(
         cargo=ia.cargo,
         requisitos=_pontos_de_requisitos(situacoes),
         salario=SALARIO_INFORMADO if salario_informado(vaga) is not None else SALARIO_SEM_INFORMACAO,
-        empresa=EMPRESA_IDENTIFICADA if ia.empresa_identificada and not empresa_oculta else 0,
-        clareza=ia.clareza,
+        empresa=EMPRESA_IDENTIFICADA
+        if empresa_identificada(vaga, filtro.alertas) and ia.empresa_identificada is not False
+        else 0,
+        clareza=clareza(vaga),
     )
     letra = letra_de(pontos.total)
     obrigatorios = [s for r, s in situacoes if r.obrigatorio]
@@ -480,7 +482,7 @@ FIM_DO_TEXTO = "<<<FIM DO TEXTO DA VAGA>>>"
 
 
 def texto_para_leitura(vaga: Vaga, arquivo_de_saida: str) -> str:
-    """O que o leitor-vagas lê de UMA vaga: os campos e a descrição, marcada como dado externo."""
+    """O que o leitor-vagas lê de UMA vaga: os campos e a descrição enxuta, marcada como dado externo."""
     lugar = "-".join(x for x in (vaga.cidade, vaga.estado) if x) or "não informado"
     campos = [
         ('id da vaga (copie em "vaga")', vaga.id),
@@ -491,10 +493,8 @@ def texto_para_leitura(vaga: Vaga, arquivo_de_saida: str) -> str:
         ("modalidade (campo do site)", vaga.modalidade or "não informada"),
         ("contrato (campo do site)", vaga.contrato or "não informado"),
         ("salário (campo do site)", vaga.salario or "não informado"),
-        ("publicada em", vaga.publicada_em or "não informado"),
-        ("link", vaga.link),
     ]
-    descricao = vaga.descricao.replace(INICIO_DO_TEXTO, "").replace(FIM_DO_TEXTO, "")
+    descricao = enxugar(vaga.descricao).replace(INICIO_DO_TEXTO, "").replace(FIM_DO_TEXTO, "")
     return "\n".join(
         [
             "# Vaga para avaliar",

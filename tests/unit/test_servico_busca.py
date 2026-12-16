@@ -5,7 +5,7 @@ from jobfinder.contratos import FonteDeVagas, Navegador
 from jobfinder.dominio.controle import EstadoFonte
 from jobfinder.dominio.erros import BloqueioDoSite, ErroDaFonte, PaginaMudou, ProibidoPeloRobots
 from jobfinder.dominio.vaga import Vaga
-from jobfinder.servicos.busca import atualizar_lista, rodar_busca
+from jobfinder.servicos.busca import atualizar_lista, pagina_antiga, rodar_busca
 from tests.conftest import ArmazemEmMemoria, NavegadorFalso
 
 HOJE = date(2026, 12, 15)
@@ -120,6 +120,7 @@ class FontePaginada:
     paginas: dict[int, list[str]]
     nome: str = "paginada"
     pedidos: list[int] = field(default_factory=list)
+    datas: dict[int, str] = field(default_factory=dict)  # data de publicação das vagas de cada página
 
     def buscar(
         self,
@@ -129,13 +130,17 @@ class FontePaginada:
         pagina: int = 1,
     ) -> list[Vaga]:
         self.pedidos.append(pagina)
+        data = self.datas.get(pagina, "")
         return [
-            Vaga(f"p:{i}", self.nome, i, "E", f"https://v/{i}", "p") for i in self.paginas.get(pagina, [])
+            Vaga(f"p:{i}", self.nome, i, "E", f"https://v/{i}", "p", publicada_em=data)
+            for i in self.paginas.get(pagina, [])
         ]
 
 
-def _paginada(paginas: dict[int, list[str]], maximo: int) -> tuple[FontePaginada, int]:
-    fonte = FontePaginada(paginas)
+def _paginada(
+    paginas: dict[int, list[str]], maximo: int, datas: dict[int, str] | None = None
+) -> tuple[FontePaginada, int]:
+    fonte = FontePaginada(paginas, datas=datas or {})
     armazem = ArmazemEmMemoria()
     fontes: dict[str, FonteDeVagas] = {fonte.nome: fonte}
     rodar_busca(fontes, NavegadorFalso, armazem, ["a"], hoje=HOJE, paginas=maximo)
@@ -151,3 +156,22 @@ def test_para_na_pagina_menor_ou_sem_novidade() -> None:
     assert _paginada({1: ["1", "2"], 2: ["3"], 3: ["4", "5"]}, 3)[0].pedidos == [1, 2]
     assert _paginada({1: ["1", "2"], 2: ["1", "2"], 3: ["4", "5"]}, 3)[0].pedidos == [1, 2]
     assert _paginada({}, 3)[0].pedidos == [1]
+
+
+def test_para_quando_a_pagina_ja_e_de_vagas_antigas() -> None:
+    paginas = {1: ["1", "2"], 2: ["3", "4"], 3: ["5", "6"]}
+    # página 2 com vagas de mais de 30 dias: a 3 nem é pedida
+    fonte, total = _paginada(paginas, 3, {1: "2026-12-10", 2: "2026-10-01", 3: "2026-09-01"})
+    assert (fonte.pedidos, total) == ([1, 2], 4)
+    # sem datas (99jobs): lê até o máximo
+    assert _paginada(paginas, 3)[0].pedidos == [1, 2, 3]
+
+
+def test_pagina_antiga() -> None:
+    nova = Vaga("a", "f", "t", "E", "l", "p", publicada_em="2026-12-10")
+    velha = Vaga("b", "f", "t", "E", "l", "p", publicada_em="2026-10-10")
+    sem_data = Vaga("c", "f", "t", "E", "l", "p")
+    assert pagina_antiga([nova, velha], "2026-11-15")
+    assert not pagina_antiga([nova, nova, velha], "2026-11-15")
+    assert not pagina_antiga([sem_data, sem_data], "2026-11-15")
+    assert not pagina_antiga([], "2026-11-15")

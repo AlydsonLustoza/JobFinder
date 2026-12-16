@@ -14,7 +14,7 @@ from typing import Literal
 from jobfinder.dominio.candidatura import DadosDaCandidatura, empresa_tem_nome
 from jobfinder.dominio.curriculo_md import ler_markdown
 from jobfinder.dominio.origem import Achado, Origens, Vocabulario, conferir_origem
-from jobfinder.dominio.texto import normalizar, separar_nivel, tem_frase
+from jobfinder.dominio.texto import normalizar, sem_acento, separar_nivel, tem_frase
 
 SituacaoConferencia = Literal["aprovado", "confirmar", "reprovado", "incompleto"]
 PALAVRAS_DA_MENSAGEM = 200
@@ -54,6 +54,7 @@ class Conferencia:
     sugestoes: list[ProblemaPortugues] = field(default_factory=list)  # estilo (só aviso)
     portugues_erro: str = ""  # vazio = o corretor rodou
     assinatura: str = ""
+    corrigidos: tuple[str, ...] = ()  # acentos corrigidos pelo script ("experiencia -> experiência")
 
     def do_tipo(self, tipo: str) -> list[Achado]:
         return [a for a in self.achados if a.tipo == tipo]
@@ -134,6 +135,68 @@ def filtrar_portugues(
             continue
         saida.append(p)
     return saida
+
+
+_PALAVRA = re.compile(r"[^\W\d_]+")
+
+
+def correcoes_seguras(problemas: Iterable[ProblemaPortugues]) -> dict[str, str]:
+    """Erros de ortografia que o script corrige sozinho, sem chamar o redator de novo: uma palavra só,
+    uma sugestão só, e a sugestão muda apenas acento ou maiúscula ("experiencia" -> "experiência").
+    Use depois de filtrar_portugues, para não mexer em nomes que vêm das origens."""
+    saida: dict[str, str] = {}
+    for p in problemas:
+        if p.categoria != CATEGORIA_ORTOGRAFIA or len(p.sugestoes) != 1:
+            continue
+        certo = p.sugestoes[0]
+        if not _PALAVRA.fullmatch(p.trecho) or not _PALAVRA.fullmatch(certo) or certo == p.trecho:
+            continue
+        if sem_acento(certo) == sem_acento(p.trecho):
+            saida[p.trecho] = certo
+    return saida
+
+
+def aplicar_correcoes(texto: str, correcoes: dict[str, str]) -> str:
+    """Troca cada palavra errada inteira pela certa (o resto do Markdown fica igual)."""
+    for errado, certo in correcoes.items():
+        texto = re.sub(rf"(?<!\w){re.escape(errado)}(?!\w)", certo, texto)
+    return texto
+
+
+_ITEM_DE_LISTA = re.compile(r"^(\s*- )(.+)$")
+_PALAVRAS_POR_ITEM = 5  # item maior que isso é frase, não item de lista ("Excel, Word, SAP")
+
+
+def _mesmo_item(item: str, dado: str) -> bool:
+    """O item é o dado negado? Com nível, vale a regra de 2026-12-15: quem disse não ter um nível também
+    não tem os acima dele ("não tem Excel avançado" tira "Excel avançado", não "Excel intermediário")."""
+    item = item.replace("*", "")
+    if normalizar(item) == normalizar(dado):
+        return True
+    assunto, negado = separar_nivel(dado)
+    assunto_item, nivel_item = separar_nivel(item)
+    return bool(assunto) and assunto_item == assunto and (nivel_item or 1) >= (negado or 1)
+
+
+def tirar_dado_negado(curriculo: str, dado: str) -> tuple[str, int]:
+    """Tira do currículo um dado que a pessoa disse não ter, só onde é seguro: itens curtos de lista
+    ("- SAP", "- Excel, Word, SAP"). Frases e parágrafos ficam para o redator. Devolve (texto, quantos)."""
+    linhas: list[str] = []
+    tirados = 0
+    for linha in curriculo.split("\n"):
+        achado = _ITEM_DE_LISTA.match(linha)
+        if not achado:
+            linhas.append(linha)
+            continue
+        itens = [i.strip() for i in re.split(r"[,;]", achado.group(2))]
+        if any(len(i.split()) > _PALAVRAS_POR_ITEM for i in itens):
+            linhas.append(linha)
+            continue
+        ficam = [i for i in itens if not _mesmo_item(i, dado)]
+        tirados += len(itens) - len(ficam)
+        if ficam:
+            linhas.append(achado.group(1) + ", ".join(ficam) if len(ficam) < len(itens) else linha)
+    return "\n".join(linhas), tirados
 
 
 def conferir_textos(
@@ -238,6 +301,8 @@ def texto_da_conferencia(c: Conferencia, data: str) -> str:
             f"a mensagem tem {c.palavras_da_mensagem} palavras: o ideal é até {PALAVRAS_DA_MENSAGEM}"
         )
     avisos += [f"sugestão de estilo {_problema(p)}" for p in c.sugestoes]
+    if c.corrigidos:
+        avisos.append("o script corrigiu acentos no texto: " + ", ".join(c.corrigidos))
     if c.portugues_erro:
         avisos.append(f"a correção de português não rodou: {c.portugues_erro}")
     if avisos:

@@ -24,6 +24,11 @@ Uso:
   jf confirmar "<dado>" sim|nao [detalhes] [--vaga <código>]
                                    grava a resposta da pessoa sobre um dado sem origem
   jf docx <código>                 gera o curriculo.docx da candidatura
+  jf conferir-base                 trava contra invenção no curriculo-base.md -> entrada/conferencia-base.md
+  jf enviada <código> [AAAA-MM-DD] registra que a pessoa enviou a candidatura (padrão: hoje)
+  jf retorno <código> "<resposta>" registra o que a empresa respondeu
+  jf pendentes [--dias N]          candidaturas sem resposta há mais de N dias; refaz acompanhamento.md
+  jf followup <código>             rascunho de follow-up por modelo (sem IA) -> followup.md
   jf buscar --teste "cargo" --saida <pasta>
                                    busca de teste, sem pessoa ativa, gravando em <pasta>
 
@@ -39,6 +44,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from jobfinder.dominio.acompanhamento import DIAS_PARA_FOLLOWUP
 from jobfinder.dominio.erros import EntradaInvalida, ErroJobFinder
 from jobfinder.dominio.perfil import TEXTO, cargos_desejados, modalidades_da_busca
 from jobfinder.dominio.pessoa import Pessoa
@@ -54,9 +60,9 @@ from jobfinder.infra.fontes.pagina_vaga import interpretar as ler_pagina_de_vaga
 from jobfinder.infra.municipios import carregar_municipios
 from jobfinder.infra.navegador import NavegadorEducado, criar_sessao
 from jobfinder.infra.repositorio_pessoas import RepositorioPessoasArquivos
-from jobfinder.servicos import busca, candidatura, filtro, pessoas, setup
+from jobfinder.servicos import acompanhamento, busca, candidatura, filtro, pessoas, setup
 
-TAMANHO_DO_LOTE = 10  # vagas por chamada do leitor-vagas (seção 8.1 do plano)
+TAMANHO_DO_LOTE = 20  # vagas por chamada do leitor-vagas (seção 8.1 do plano)
 log = logging.getLogger("jobfinder")
 SAIDA_OK, SAIDA_ERRO, SAIDA_INESPERADA = 0, 1, 2
 
@@ -494,6 +500,8 @@ def _conferir(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int
         pasta, c = candidatura.conferir(repo, pessoa, args.vaga, corretor, date.today())
     log.info("Conferência gravada: pessoas/%s/candidaturas/%s/conferencia.md", pessoa.id, pasta)
     log.info("Situação: %s", c.situacao.upper())
+    if c.corrigidos:
+        log.info("  O script corrigiu acentos: %s", ", ".join(c.corrigidos))
     for motivo in c.reprovacoes:
         log.info("  REPROVA: %s", motivo)
     for achado in c.do_tipo("confirmar"):
@@ -506,7 +514,7 @@ def _conferir(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int
 def _confirmar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     pessoa = _pessoa_ativa(repo)
     sim = _sim_ou_nao(args.resposta)
-    candidatura.confirmar(
+    tirados = candidatura.confirmar(
         repo,
         pessoa,
         args.dado,
@@ -518,7 +526,9 @@ def _confirmar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> in
     if sim:
         log.info('Gravado em entrada/respostas.md: "%s" confirmado pela pessoa.', args.dado)
     else:
-        log.info('Gravado em entrada/respostas.md: "%s" NÃO confirmado. Tire do texto.', args.dado)
+        log.info('Gravado em entrada/respostas.md: "%s" NÃO confirmado.', args.dado)
+        if tirados:
+            log.info("  O script tirou o dado de %d item(ns) de lista do curriculo.md.", tirados)
     log.info("Depois: python jf.py conferir <código>")
     return SAIDA_OK
 
@@ -530,6 +540,70 @@ def _docx(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     for aviso in avisos:
         log.warning("  Atenção: %s", aviso)
     log.info("Confira o arquivo no Word antes de enviar. O envio é sempre feito pela própria pessoa.")
+    return SAIDA_OK
+
+
+def _conferir_base(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = _pessoa_ativa(repo)
+    resultado = setup.conferir_base(repo, pessoa, date.today())
+    log.info("Conferência gravada: pessoas/%s/%s", pessoa.id, setup.CONFERENCIA_BASE)
+    for achado in resultado.do_tipo("negado"):
+        log.info('  A PESSOA DISSE QUE NÃO TEM: "%s"', achado.item)
+    for achado in resultado.do_tipo("confirmar"):
+        log.info('  SEM ORIGEM: "%s" (linha: %s)', achado.item, achado.linha)
+    if not resultado.do_tipo("negado") and not resultado.do_tipo("confirmar"):
+        log.info("  Tudo o que o currículo base diz tem origem.")
+        return SAIDA_OK
+    return SAIDA_ERRO
+
+
+def _enviada(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = _pessoa_ativa(repo)
+    c = acompanhamento.marcar_enviada(repo, pessoa, args.vaga, args.data or "", date.today())
+    log.info(
+        "Registrado: candidatura para %s (%s) enviada em %s.", c.cargo, c.empresa, c.acompanhamento.enviada_em
+    )
+    return SAIDA_OK
+
+
+def _retorno(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = _pessoa_ativa(repo)
+    c = acompanhamento.registrar_retorno(repo, pessoa, args.vaga, " ".join(args.resposta), date.today())
+    log.info("Registrado: %s (%s) respondeu: %s", c.empresa, c.cargo, c.acompanhamento.retorno)
+    return SAIDA_OK
+
+
+def _pendentes(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = _pessoa_ativa(repo)
+    hoje = date.today()
+    todas, atrasadas = acompanhamento.acompanhar(repo, pessoa, hoje, args.dias)
+    log.info("Acompanhamento atualizado: pessoas/%s/%s", pessoa.id, acompanhamento.ACOMPANHAMENTO_MD)
+    faltam = [c for c in todas if not c.acompanhamento.enviada_em]
+    if faltam:
+        log.info("Preparadas e ainda não enviadas (%d):", len(faltam))
+        for c in faltam:
+            log.info("  %s: %s (%s)", c.codigo, c.cargo, c.empresa)
+    if not atrasadas:
+        log.info("Nenhuma candidatura sem resposta há mais de %d dias.", args.dias)
+        return SAIDA_OK
+    log.info("Sem resposta há mais de %d dias (%d):", args.dias, len(atrasadas))
+    for c in atrasadas:
+        log.info(
+            "  %s: %s (%s), enviada em %s -> %s",
+            c.codigo,
+            c.cargo,
+            c.empresa,
+            c.acompanhamento.enviada_em,
+            c.proximo_passo(hoje, args.dias),
+        )
+    return SAIDA_OK
+
+
+def _followup(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa = _pessoa_ativa(repo)
+    relativo = acompanhamento.gerar_followup(repo, pessoa, args.vaga, date.today())
+    log.info("Rascunho de follow-up: pessoas/%s/%s", pessoa.id, relativo)
+    log.info("A pessoa revisa e envia sozinha. O sistema nunca envia mensagens.")
     return SAIDA_OK
 
 
@@ -588,6 +662,16 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("detalhes", nargs="*", help="onde e quando")
     c.add_argument("--vaga", help="código da vaga em que o dado apareceu")
     comando("docx", _docx, "gera o curriculo.docx de uma candidatura").add_argument("vaga")
+    comando("conferir-base", _conferir_base, "confere o curriculo-base.md com a trava contra invenção")
+    e = comando("enviada", _enviada, "registra que a pessoa enviou a candidatura")
+    e.add_argument("vaga")
+    e.add_argument("data", nargs="?", help="AAAA-MM-DD (padrão: hoje)")
+    rt = comando("retorno", _retorno, "registra o que a empresa respondeu")
+    rt.add_argument("vaga")
+    rt.add_argument("resposta", nargs="+")
+    pe = comando("pendentes", _pendentes, "candidaturas sem resposta e acompanhamento.md")
+    pe.add_argument("--dias", type=int, default=DIAS_PARA_FOLLOWUP, help="dias sem resposta (padrão: 7)")
+    comando("followup", _followup, "rascunho de follow-up por modelo, sem IA").add_argument("vaga")
     return p
 
 

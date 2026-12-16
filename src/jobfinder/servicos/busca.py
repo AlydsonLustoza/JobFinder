@@ -3,11 +3,12 @@
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from jobfinder.contratos import ArmazemDeVagas, FonteDeVagas, Navegador
 from jobfinder.dominio.controle import EstadoFonte, motivo_para_pular
 from jobfinder.dominio.erros import BloqueioDoSite, ErroDaFonte, ProibidoPeloRobots
+from jobfinder.dominio.filtros import DIAS_MAXIMOS
 from jobfinder.dominio.lista_vagas import mesclar
 from jobfinder.dominio.vaga import Vaga, acumular
 
@@ -30,11 +31,25 @@ class ResultadoFonte:
         return texto + (f"; parou: {self.problema}" if self.problema else "")
 
 
+def pagina_antiga(lista: Sequence[Vaga], limite: str) -> bool:
+    """Metade ou mais das vagas da página foi publicada antes de ``limite`` (data ISO)? A Gupy mostra
+    as mais novas primeiro, então as páginas seguintes seriam ainda mais antigas e iriam para o descarte.
+    Página sem datas (99jobs) nunca conta como antiga."""
+    antigas = sum(1 for v in lista if v.publicada_em and v.publicada_em < limite)
+    return bool(lista) and antigas * 2 >= len(lista)
+
+
 def _paginas_do_termo(
-    fonte: FonteDeVagas, navegador: Navegador, termo: str, *, modalidades: frozenset[str], paginas: int
+    fonte: FonteDeVagas,
+    navegador: Navegador,
+    termo: str,
+    *,
+    modalidades: frozenset[str],
+    paginas: int,
+    limite: str = "",
 ) -> list[Vaga]:
-    """Lê até ``paginas`` páginas do termo. Para antes se uma página não traz vaga nova ou vem
-    menor que a primeira (era a última), para não pedir ao site páginas vazias."""
+    """Lê até ``paginas`` páginas do termo. Para antes se uma página não traz vaga nova, vem menor
+    que a primeira (era a última) ou já é de vagas antigas, para não pedir ao site páginas inúteis."""
     vistas: dict[str, Vaga] = {}
     tamanho = 0
     for pagina in range(1, paginas + 1):
@@ -42,7 +57,7 @@ def _paginas_do_termo(
         tamanho = tamanho or len(lista)
         novas = [v for v in lista if v.id not in vistas]
         vistas.update((v.id, v) for v in novas)
-        if not novas or len(lista) < tamanho:
+        if not novas or len(lista) < tamanho or (limite and pagina_antiga(lista, limite)):
             break
     return list(vistas.values())
 
@@ -63,7 +78,14 @@ def _buscar_na_fonte(
     for termo in termos:
         log.info("  %s: buscando '%s'...", fonte.nome, termo)
         try:
-            vagas = _paginas_do_termo(fonte, navegador, termo, modalidades=modalidades, paginas=paginas)
+            vagas = _paginas_do_termo(
+                fonte,
+                navegador,
+                termo,
+                modalidades=modalidades,
+                paginas=paginas,
+                limite=(hoje - timedelta(days=DIAS_MAXIMOS)).isoformat(),
+            )
         except BloqueioDoSite as e:
             estado.bloqueada_em, estado.motivo = hoje.isoformat(), str(e)
             return coletadas, termos_ok, f"bloqueada: {e}"

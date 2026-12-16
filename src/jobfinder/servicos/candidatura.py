@@ -19,10 +19,13 @@ from jobfinder.dominio.candidatura import (
 from jobfinder.dominio.conferencia import (
     Conferencia,
     ProblemaPortugues,
+    aplicar_correcoes,
     assinatura,
     conferir_textos,
+    correcoes_seguras,
     ler_conferencia,
     texto_da_conferencia,
+    tirar_dado_negado,
 )
 from jobfinder.dominio.curriculo_md import ler_markdown, texto_simples
 from jobfinder.dominio.erros import CorretorIndisponivel, EntradaInvalida
@@ -169,7 +172,9 @@ def _portugues(
 def conferir(
     repo: RepositorioPessoas, pessoa: Pessoa, alvo: str, corretor: Corretor, hoje: date
 ) -> tuple[str, Conferencia]:
-    """Roda as checagens fixas e grava conferencia.md. Devolve (pasta, conferência)."""
+    """Roda as checagens fixas e grava conferencia.md. Devolve (pasta, conferência).
+    Erro de acento com uma só correção possível é corrigido aqui mesmo no curriculo.md e no mensagem.md,
+    sem chamar o redator de novo (aparece nos avisos do conferencia.md)."""
     pasta = achar_candidatura(repo, pessoa, alvo)
     dados = ler_candidatura(repo, pessoa, pasta)
     base = f"{PASTA_CANDIDATURAS}/{pasta}"
@@ -183,6 +188,16 @@ def conferir(
     )
     portugues, erro = _portugues(corretor, curriculo, mensagem)
     resultado = conferir_textos(dados, curriculo, mensagem, origens, portugues=portugues, portugues_erro=erro)
+    correcoes = correcoes_seguras(resultado.portugues)
+    if correcoes:
+        curriculo, mensagem = aplicar_correcoes(curriculo, correcoes), aplicar_correcoes(mensagem, correcoes)
+        repo.gravar_texto(pessoa, f"{base}/{CURRICULO_MD}", curriculo)
+        repo.gravar_texto(pessoa, f"{base}/{MENSAGEM_MD}", mensagem)
+        portugues, erro = _portugues(corretor, curriculo, mensagem)
+        resultado = conferir_textos(
+            dados, curriculo, mensagem, origens, portugues=portugues, portugues_erro=erro
+        )
+        resultado.corrigidos = tuple(f"{a} -> {b}" for a, b in correcoes.items())
     repo.gravar_texto(pessoa, f"{base}/{CONFERENCIA_MD}", texto_da_conferencia(resultado, hoje.isoformat()))
     return pasta, resultado
 
@@ -196,9 +211,11 @@ def confirmar(
     detalhes: str,
     hoje: date,
     vaga: str = "",
-) -> None:
+) -> int:
     """Grava em respostas.md a resposta da pessoa sobre um dado do texto gerado que não tinha origem.
-    "sim": o dado passa a ter origem. "não": o dado vira proibido e o texto precisa ser corrigido."""
+    "sim": o dado passa a ter origem. "não": o dado vira proibido e o texto precisa ser corrigido; com
+    ``vaga``, o script já tira o dado dos itens curtos de lista do curriculo.md (frases ficam para o
+    redator). Devolve quantas vezes o dado saiu do currículo."""
     item = " ".join(item.split())
     if not item:
         raise EntradaInvalida('Diga qual é o dado (ex.: "SAP").')
@@ -209,6 +226,19 @@ def confirmar(
     repo.gravar_texto(
         pessoa, RESPOSTAS, atual.rstrip("\n") + "\n" + bloco_de_respostas(hoje.isoformat(), rodada, linha)
     )
+    if sim or not vaga:
+        return 0
+    try:
+        relativo = f"{PASTA_CANDIDATURAS}/{achar_candidatura(repo, pessoa, vaga)}/{CURRICULO_MD}"
+    except EntradaInvalida:
+        return 0
+    curriculo = repo.ler_texto(pessoa, relativo)
+    if not curriculo:
+        return 0
+    novo, tirados = tirar_dado_negado(curriculo, item)
+    if tirados:
+        repo.gravar_texto(pessoa, relativo, novo)
+    return tirados
 
 
 def gerar_docx(
