@@ -121,8 +121,8 @@ Limites dos robôs: até `paginas_por_cargo` páginas por cargo (padrão 3), pau
 ## Como a nota é dada
 
 - **Filtros eliminatórios** (script): golpe, salário abaixo do mínimo, contrato ou modalidade não aceitos, cidade fora da lista, vaga confidencial, vaga encerrada ou com mais de 30 dias. Na dúvida, a vaga não é descartada: fica para "verificar". Ver [Filtros eliminatórios](PLANO-busca-emprego.md#9-filtros-eliminatórios).
-- **Nota de 0 a 100, boa acima de 60** (script, com a leitura da IA): requisitos que a pessoa tem, cargo, clareza da vaga, empresa identificada, salário. Requisito em dúvida vira pergunta antes de qualquer nota. Ver [Nota de aderência](PLANO-busca-emprego.md#10-nota-de-aderência-0-a-100) e [Requisitos incertos](PLANO-busca-emprego.md#101-requisitos-incertos).
-- **Conferência do currículo gerado** (script): trava contra invenção, cargo trocado, palavra-chave da vaga e português. Ver [Conferência do currículo](PLANO-busca-emprego.md#82-conferência-do-currículo-gerado-jfpy-conferir).
+- **Nota de 0 a 100, boa acima de 60** (script, com a leitura da IA): cargo (30), requisitos que a pessoa tem (30), salário (15), empresa identificada (15) e clareza da vaga (10). Só as vagas boas seguem para a candidatura; sem metade dos requisitos obrigatórios, a nota fica limitada a 60. Requisito em dúvida vira pergunta antes de qualquer nota. Ver [Nota de aderência](PLANO-busca-emprego.md#10-nota-de-aderência-0-a-100) e [Requisitos incertos](PLANO-busca-emprego.md#101-requisitos-incertos).
+- **Conferência do currículo gerado** (script): trava contra invenção, cargo trocado, palavra-chave da vaga e português. O redator corrige no máximo duas vezes; depois, a pessoa decide. Ver [Conferência do currículo](PLANO-busca-emprego.md#82-conferência-do-currículo-gerado-jfpy-conferir).
 
 ## Estrutura do projeto
 
@@ -160,4 +160,4 @@ python -m uv run pip-audit
 
 ## Situação atual
 
-Fases 1 (base) e 2 (busca) concluídas; fases 3 (nota) e 4 (candidatura) implementadas, faltando as conferências manuais; fase 5 (rotina) em andamento. Detalhes e pendências: [Situação atual do plano](PLANO-busca-emprego.md#0-situação-atual-2026-12-16).
+Fases 1 (base) e 2 (busca) concluídas; fases 3 (nota) e 4 (candidatura) implementadas e testadas de ponta a ponta com duas pessoas fictícias (2026-12-16), faltando as conferências manuais; fase 5 (rotina) em andamento, com o `guia` e o `perguntas` conduzindo o processo. Detalhes e pendências: [Situação atual do plano](PLANO-busca-emprego.md#0-situação-atual-2026-12-16).

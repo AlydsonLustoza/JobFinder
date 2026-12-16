@@ -9,13 +9,19 @@ Nenhum filtro é fixo: tipo de contrato, modalidade, nível, idiomas e salário 
 | Fase | Situação | Falta |
 |---|---|---|
 | 1. Base | concluída em 2026-12-15: cadastro, currículo (DOCX, PDF, MD, TXT), formulário, preferências, `/setup` e perfilador | — |
-| 2. Busca | concluída em 2026-12-15: `buscar` (Gupy e 99jobs), `filtrar`, `link`; conferência de 20 vagas feita pelo usuário. Melhorada em 2026-12-16: Gupy pelo endereço de dados (100 vagas por pedido) e por estado; 99jobs com os filtros do site (estado, cidades, nível, PcD); salário por hora/dia/ano, confidencial pelo endereço, vaga republicada | testar as buscas novas com uma pessoa |
-| 3. Leitura e nota | implementada: leitor-vagas, `triar`, `nota`, `responder`, `/triar` | conferência manual das vagas boas, nota acima de 60 (meta: 80% certas, nenhum golpe) |
-| 4. Candidatura | implementada: `preparar`, `conferir`, `confirmar`, `docx`, redator, revisor, `/apply`; teste completo com 10 candidaturas de pessoas fictícias. Em 2026-12-16: partes fixas do currículo pelo script (redator escreve só `corpo.md`), contato obrigatório, nova ordem das seções, reprovação de cargo trocado | conferência manual dos 10 primeiros currículos gerados; primeiro `/apply` real com o redator escrevendo só o `corpo.md` |
-| 5. Rotina | em andamento (2026-12-16): `enviada`, `retorno`, `pendentes` (refaz `acompanhamento.md`) e `followup` (modelo fixo, sem IA) | `/interview`, mais fontes, busca diária agendada no Windows |
+| 2. Busca | concluída em 2026-12-15: `buscar` (Gupy e 99jobs), `filtrar`, `link`; conferência de 20 vagas feita pelo usuário. Melhorada em 2026-12-16: Gupy pelo endereço de dados (100 vagas por pedido) e por estado, com o nome real da empresa (sem "Oficial", "Carreiras"; nome completo do título quando houver); 99jobs com os filtros do site (estado, cidades, nível, PcD); salário por hora/dia/ano, confidencial pelo endereço, vaga republicada. Testada com duas pessoas fictícias em 2026-12-16 (só remoto) | testar híbrido e presencial (busca por estado e cidade) |
+| 3. Leitura e nota | implementada: leitor-vagas, `triar`, `nota` (0 a 100, boa = acima de 60, desde 2026-12-16), `responder`, `/triar`. Testada com duas pessoas fictícias em 2026-12-16 | conferência manual das vagas boas (meta: 80% certas, nenhum golpe) |
+| 4. Candidatura | implementada: `preparar`, `conferir`, `confirmar`, `docx`, redator, revisor, `/apply`. Em 2026-12-16: partes fixas do currículo pelo script (redator escreve só `corpo.md`), contato obrigatório, nova ordem das seções, reprovação de cargo trocado, curso pedido pela vaga coberto pela Formação, no máximo 2 rodadas do redator (depois, a pessoa decide), conferência desatualizada se a vaga mudar. Testada com duas pessoas fictícias (6 candidaturas aprovadas, com DOCX) | conferência manual dos 10 primeiros currículos gerados |
+| 5. Rotina | em andamento (2026-12-16): `guia` e `perguntas` (o script conduz o processo), `enviada`, `retorno`, `pendentes` (refaz `acompanhamento.md`) e `followup` (modelo fixo, sem IA) | `/interview`, mais fontes, busca diária agendada no Windows |
 | 6. Login | — | a decidir (seção 11) |
 
-**Pessoas:** nenhuma cadastrada. As fictícias de teste foram removidas em 2026-12-16 (enxugamento). As conferências manuais das fases 3 e 4 precisam de novas pessoas de teste ou de uma pessoa real.
+**Pessoas:** duas pessoas fictícias de teste (`caio-ficticio-mendes` e `caio-ficticio-mendes-dois`), criadas em 2026-12-16; podem ser apagadas quando não forem mais úteis.
+
+**Testes com pessoas fictícias (2026-12-16).** Engenheiro da Computação recém-formado, só remoto, CLT ou PJ, júnior, inglês intermediário; o segundo teste somou um curso de Gerenciamento de Projetos e cargos de projetos. Os dois foram do cadastro ao DOCX seguindo o `guia`, com as perguntas respondidas pelo `jf.py perguntas`.
+- Primeiro teste: 37 vagas da Gupy, 14 passaram no filtro, 3 candidaturas; duas aprovadas na 2ª rodada do redator, uma presa por um defeito (palavra-chave de curso). Gerou as correções de 2026-12-16: curso pedido coberto pela Formação, escolaridade do perfil como origem ("formado", "graduação", "engenheiro"), rótulos e verbos comuns fora da trava contra invenção, `conferencia-base.md` fora da lista de currículos, limite de 2 rodadas do redator, trecho escrito pela própria pessoa não reprova no português, formulário pré-preenchido com escolaridade e idiomas, pendências do perfilador perguntadas pelo `perguntas`.
+- Segundo teste: 26 vagas, 9 passaram, as 3 candidaturas aprovadas na 1ª rodada. Gerou: nome real da empresa na Gupy, conferência desatualizada quando a vaga muda, pergunta mostrando a linha do dado. Nenhuma vaga de projetos chegou à nota: as 4 remotas eram pleno ou sênior ou tinham mais de 30 dias.
+- 99jobs: nenhuma vaga nos dois testes. Não é defeito: o site tem poucas vagas de TI (só 10 com "desenvolvedor" no título) e nenhuma remota; a busca procura a frase inteira no título.
+- Java: instalado (Eclipse Temurin 21) e gravado em `JAVA_HOME` e no `Path` do usuário em 2026-12-16; terminais abertos antes disso não o acham.
 
 **Teste com uma pessoa real (2026-12-15 e 16): considerado falha pelo usuário; encerrado em 2026-12-16 e a pasta enviada para a Lixeira do Windows.** Só remoto, CLT, júnior: de cerca de 145 vagas, 5 sobraram (1 B, 3 C e 1 D). O teste gerou as regras de 2026-12-16 das seções 9 e 10. **Diagnóstico (2026-12-16):**
 - Gupy: as vagas presenciais vieram todas da primeira rodada, feita antes de a busca usar o filtro de modalidade do site, e continuavam no arquivo bruto (guardado por 60 dias); as rodadas com o filtro só trouxeram vagas remotas. Não é um defeito atual.
@@ -27,9 +33,9 @@ Nenhum filtro é fixo: tipo de contrato, modalidade, nível, idiomas e salário 
 **Ajuste temporário:** limite de uma busca por dia desligado (`limite_diario = false` em `[tool.jobfinder]`). Religar antes de usar com pessoas reais.
 
 **Pendências e decisões em aberto**
-- Testar com uma pessoa (de teste ou real) as mudanças de 2026-12-16: buscas por estado e cidade, filtros da 99jobs, currículo montado pelo script e reprovação de cargo trocado.
+- Testar com uma pessoa real; os testes fictícios só usaram remoto (falta testar a busca por estado e cidade no híbrido e no presencial).
+- Muitas perguntas de requisitos por vaga (41 para 5 vagas no primeiro teste): o usuário decidiu (2026-12-16) não limitar por enquanto.
 - Custo da IA: com 100 vagas por pedido na Gupy, mais vagas chegam ao leitor-vagas. Se ficar caro, baixar `paginas_por_cargo`.
-- Vaga republicada: hoje o alerta limita a nota a B; decidir se vira só aviso, sem mexer na nota.
 - Login por pessoa (seção 11).
 
 ## 1. Princípio: script primeiro, IA só onde for preciso

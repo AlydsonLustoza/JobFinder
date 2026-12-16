@@ -51,8 +51,10 @@ python -m uv run pip-audit
 
 ## Situação atual (2026-12-16)
 
-- Fases 1 (Base) e 2 (Busca) concluídas. Fases 3 (leitura e nota) e 4 (candidatura) implementadas; faltam as conferências manuais (vagas boas; 10 primeiros currículos). Fase 5: `enviada`, `retorno`, `pendentes` e `followup` prontos (script); falta `/interview`.
-- Nenhuma pessoa cadastrada. As fictícias foram removidas em 2026-12-16; o teste com uma pessoa real (2026-12-15 e 16, considerado falha) foi encerrado e a pasta dela enviada para a Lixeira em 2026-12-16. Diagnóstico na seção 0 do plano.
+- Fases 1 (Base) e 2 (Busca) concluídas. Fases 3 (leitura e nota) e 4 (candidatura) implementadas e testadas de ponta a ponta com duas pessoas fictícias (2026-12-16: 6 candidaturas aprovadas, com DOCX); faltam as conferências manuais (vagas boas; 10 primeiros currículos). Fase 5: `guia`, `perguntas`, `enviada`, `retorno`, `pendentes` e `followup` prontos (script); falta `/interview`.
+- Nota de 0 a 100 desde 2026-12-16 (boa = acima de 60; antes eram letras A a D).
+- Pessoas cadastradas: só as fictícias de teste `caio-ficticio-mendes` e `caio-ficticio-mendes-dois` (2026-12-16). O teste com uma pessoa real (2026-12-15 e 16, considerado falha) foi encerrado e a pasta enviada para a Lixeira. Resultados e diagnóstico na seção 0 do plano.
+- Java (Eclipse Temurin 21) gravado em `JAVA_HOME` e no `Path` do usuário em 2026-12-16, para o LanguageTool.
 - Ajuste temporário ativo: limite de uma busca por dia desligado (ver Regras fixas).
 
 ## Uma pessoa por vez (muito importante)
