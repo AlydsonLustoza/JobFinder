@@ -58,6 +58,7 @@ class Conferencia:
     assinatura: str = ""
     corrigidos: tuple[str, ...] = ()  # acentos corrigidos pelo script ("experiencia -> experiência")
     titulos_trocados: tuple[tuple[str, str], ...] = ()  # (no currículo, no currículo base)
+    reprovadas: int = 0  # versões diferentes do texto já reprovadas (rodadas do redator)
 
     def do_tipo(self, tipo: str) -> list[Achado]:
         return [a for a in self.achados if a.tipo == tipo]
@@ -126,13 +127,17 @@ def _conhecida(palavra: str, vocabularios: Sequence[Vocabulario]) -> bool:
 
 
 def filtrar_portugues(
-    problemas: Iterable[ProblemaPortugues], vocabularios: Sequence[Vocabulario]
+    problemas: Iterable[ProblemaPortugues], vocabularios: Sequence[Vocabulario], origem: str = ""
 ) -> list[ProblemaPortugues]:
-    """Tira os falsos problemas: regras que não servem para currículo e "erros de ortografia" em
-    nomes que vêm das origens (ex.: nome de empresa, sigla de ferramenta)."""
+    """Tira os falsos problemas: regras que não servem para currículo, "erros de ortografia" em
+    nomes que vêm das origens (ex.: nome de empresa, sigla de ferramenta) e trechos escritos assim
+    pela própria pessoa (``origem``: currículo base e respostas), como "das sprints" e "sistema web"."""
     saida: list[ProblemaPortugues] = []
+    origem_normalizada = normalizar(origem)
     for p in problemas:
         if p.regra in REGRAS_IGNORADAS or p.regra.startswith(PREFIXOS_IGNORADOS):
+            continue
+        if origem_normalizada and p.trecho.strip() and tem_frase(normalizar(p.trecho), origem_normalizada):
             continue
         palavras = re.findall(r"[^\W\d_]+", p.trecho)
         if (
@@ -216,6 +221,7 @@ def conferir_textos(
     portugues: Sequence[ProblemaPortugues] | None,
     portugues_erro: str = "",
     curriculo_base: str = "",
+    respostas: str = "",
 ) -> Conferencia:
     """Todas as checagens fixas. ``portugues`` = o que o corretor achou (None se não rodou)."""
     v = dados.vaga
@@ -240,7 +246,7 @@ def conferir_textos(
     ).achados
     blocos = ler_markdown(curriculo)
     vocabularios = [origens.base, vaga_completa, *(b.vocabulario for b in origens.respostas)]
-    relevantes = filtrar_portugues(portugues or [], vocabularios)
+    relevantes = filtrar_portugues(portugues or [], vocabularios, f"{curriculo_base}\n{respostas}")
     return Conferencia(
         dados=dados,
         achados=achados,
@@ -270,6 +276,7 @@ _SITUACAO_TEXTO: dict[SituacaoConferencia, str] = {
 }
 _MARCA_SITUACAO = re.compile(r"^- situação: \*\*(\w+)\*\*", re.MULTILINE)
 _MARCA_ASSINATURA = re.compile(r"<!-- assinatura: ([0-9a-f]+) -->")
+_MARCA_REPROVADAS = re.compile(r"<!-- reprovadas: (\d+) -->")
 
 
 def texto_da_conferencia(c: Conferencia, data: str) -> str:
@@ -331,6 +338,7 @@ def texto_da_conferencia(c: Conferencia, data: str) -> str:
         + ("não rodou" if c.portugues_erro else f"{len(c.portugues)} problema(s)"),
         "",
         f"<!-- assinatura: {c.assinatura} -->",
+        f"<!-- reprovadas: {c.reprovadas} -->",
         "",
     ]
     return "\n".join(linhas)
@@ -338,6 +346,25 @@ def texto_da_conferencia(c: Conferencia, data: str) -> str:
 
 def _sim_nao(valor: bool | None) -> str:
     return "não se aplica" if valor is None else ("sim" if valor else "NÃO")
+
+
+def ler_reprovadas(texto: str) -> int:
+    marca = _MARCA_REPROVADAS.search(texto)
+    return int(marca.group(1)) if marca else 0
+
+
+def contar_reprovadas(anterior: str | None, nova: Conferencia) -> int:
+    """Quantas versões diferentes do texto já foram reprovadas, contando a nova. Conferir de novo o
+    mesmo texto (ex.: depois de a pessoa responder) não conta como outra rodada."""
+    if anterior is None:
+        return int(nova.situacao == "reprovado")
+    situacao, marca = ler_conferencia(anterior)
+    antes = ler_reprovadas(anterior)
+    if nova.situacao != "reprovado":
+        return antes
+    if situacao == "reprovado" and marca == nova.assinatura:
+        return max(antes, 1)
+    return antes + 1
 
 
 def ler_conferencia(texto: str) -> tuple[str, str]:

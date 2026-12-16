@@ -1,5 +1,5 @@
 """Casos de uso da fase 4 feitos por script: preparar a candidatura, conferir os textos do redator,
-gravar as confirmações da pessoa e gerar o DOCX. A IA (redator) só escreve curriculo.md e mensagem.md."""
+gravar as confirmações da pessoa e gerar o DOCX. A IA (redator) só escreve corpo.md e mensagem.md."""
 
 import json
 from collections.abc import Mapping, Sequence
@@ -23,8 +23,10 @@ from jobfinder.dominio.conferencia import (
     aplicar_correcoes,
     assinatura,
     conferir_textos,
+    contar_reprovadas,
     correcoes_seguras,
     ler_conferencia,
+    ler_reprovadas,
     texto_da_conferencia,
     tirar_dado_negado,
 )
@@ -178,21 +180,28 @@ def _curriculo_atual(repo: RepositorioPessoas, pessoa: Pessoa, base: str) -> tup
     return curriculo, do_corpo
 
 
-def estado_da_conferencia(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) -> tuple[str, list[str]]:
-    """(situação da conferência, dados a confirmar), sem gravar nada. Situação "" = não conferido;
-    "desatualizada" = o texto mudou depois da conferência (ou não dá para montar o currículo)."""
+@dataclass(frozen=True, slots=True)
+class EstadoDaConferencia:
+    situacao: str  # "" = não conferido; "desatualizada" = o texto mudou depois (ou não dá para montar)
+    a_confirmar: list[str]
+    reprovadas: int  # versões do texto já reprovadas (rodadas do redator)
+
+
+def estado_da_conferencia(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) -> EstadoDaConferencia:
+    """Situação da conferência, dados a confirmar e rodadas já reprovadas, sem gravar nada."""
     base = f"{PASTA_CANDIDATURAS}/{pasta}"
     conferencia = repo.ler_texto(pessoa, f"{base}/{CONFERENCIA_MD}")
     if conferencia is None:
-        return "", []
+        return EstadoDaConferencia("", [], 0)
     situacao, marca = ler_conferencia(conferencia)
+    reprovadas = ler_reprovadas(conferencia)
     try:
         curriculo, _ = _curriculo_montado(repo, pessoa, base)
     except EntradaInvalida:
-        return "desatualizada", []
+        return EstadoDaConferencia("desatualizada", [], reprovadas)
     if marca != assinatura(curriculo, repo.ler_texto(pessoa, f"{base}/{MENSAGEM_MD}") or ""):
-        return "desatualizada", []
-    return situacao, itens_entre_aspas(conferencia, TITULO_CONFIRMAR)
+        return EstadoDaConferencia("desatualizada", [], reprovadas)
+    return EstadoDaConferencia(situacao, itens_entre_aspas(conferencia, TITULO_CONFIRMAR), reprovadas)
 
 
 def tem_textos(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) -> bool:
@@ -229,11 +238,8 @@ def conferir(
     curriculo, do_corpo = _curriculo_atual(repo, pessoa, base)
     mensagem = _ler_obrigatorio(repo, pessoa, f"{base}/{MENSAGEM_MD}", dica)
     curriculo_base = _ler_obrigatorio(repo, pessoa, CURRICULO_BASE, "Rode o /setup antes.")
-    origens = montar_origens(
-        curriculo_base,
-        repo.ler_texto(pessoa, RESPOSTAS) or "",
-        repo.ler_perfil(pessoa) or {},
-    )
+    respostas = repo.ler_texto(pessoa, RESPOSTAS) or ""
+    origens = montar_origens(curriculo_base, respostas, repo.ler_perfil(pessoa) or {})
     portugues, erro = _portugues(corretor, curriculo, mensagem)
     resultado = conferir_textos(
         dados,
@@ -243,6 +249,7 @@ def conferir(
         portugues=portugues,
         portugues_erro=erro,
         curriculo_base=curriculo_base,
+        respostas=respostas,
     )
     correcoes = correcoes_seguras(resultado.portugues)
     if correcoes:
@@ -261,8 +268,10 @@ def conferir(
             portugues=portugues,
             portugues_erro=erro,
             curriculo_base=curriculo_base,
+            respostas=respostas,
         )
         resultado.corrigidos = tuple(f"{a} -> {b}" for a, b in correcoes.items())
+    resultado.reprovadas = contar_reprovadas(repo.ler_texto(pessoa, f"{base}/{CONFERENCIA_MD}"), resultado)
     repo.gravar_texto(pessoa, f"{base}/{CONFERENCIA_MD}", texto_da_conferencia(resultado, hoje.isoformat()))
     return pasta, resultado
 

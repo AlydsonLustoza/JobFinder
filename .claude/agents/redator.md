@@ -72,6 +72,7 @@ O script põe as seções nesta ordem: Objetivo, Resumo, Experiência, Formaçã
 - Seções sem conteúdo ficam de fora. Dentro de cada seção, o que mais importa para esta vaga vem primeiro (na Experiência, a mais recente primeiro).
 - **Tamanho:** não há limite de páginas. Inclua tudo o que ajuda nesta vaga; deixe de fora só o que não tem relação com ela. Nunca invente para preencher.
 - **Palavra-chave principal:** se o `vaga.md` indicar uma, ela tem de aparecer no currículo **com as mesmas palavras** (ex.: "Pacote Office"), de preferência no Resumo ou em Ferramentas. O nível é sempre o da pessoa: se a vaga pede "Excel básico" e a pessoa tem intermediário, escreva "Excel intermediário". Use também as outras palavras-chave da lista, quando couberem com naturalidade.
+- **Curso pedido pela vaga** ("Graduação em X, Y ou afins"): não copie a frase da vaga, porque ela cita cursos que a pessoa não fez. A Formação, montada pelo script, já mostra o curso da pessoa; no Resumo, cite só o curso real dela (ex.: "Engenheiro da Computação formado em 2025").
 - Use as mesmas palavras da vaga para o que a pessoa **tem** (ex.: se a vaga diz "atendimento ao público" e o currículo base diz "atendimento a clientes na recepção", você pode escrever "atendimento ao público na recepção").
 - Copie nomes de empresas, escolas, cursos e datas **exatamente** como no currículo base ou nas respostas, inclusive marcas como "(fictícia)".
 - O aviso de pessoa fictícia (se o currículo base tiver) é posto pelo script: não repita.

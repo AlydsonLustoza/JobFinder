@@ -271,8 +271,95 @@ _CIDADE_UF = re.compile(
 )
 
 
+# Títulos de seção comuns em currículos (sem acento, minúsculas): marcam onde uma seção começa e termina.
+_SECOES_DO_CURRICULO = frozenset(
+    {
+        "formacao", "formacao academica", "escolaridade", "educacao", "idiomas", "linguas",
+        "experiencia", "experiencias", "experiencia profissional", "historico profissional",
+        "cursos", "cursos complementares", "projetos", "ferramentas", "habilidades", "competencias",
+        "objetivo", "resumo", "resumo profissional", "perfil", "perfil profissional", "certificacoes",
+        "certificados", "informacoes adicionais", "contato", "qualificacoes", "conhecimentos",
+    }
+)  # fmt: skip
+_ESCOLARIDADE_TITULOS = ("formacao", "formacao academica", "escolaridade", "educacao")
+_IDIOMAS_TITULOS = ("idiomas", "linguas")
+_CURSANDO = re.compile(r"\b(cursando|em andamento|em curso|previsao|trancad\w*|incomplet\w*)\b")
+_CONCLUIDO = re.compile(r"\b(conclu\w*|complet\w*|formad[oa])\b")
+_POS = re.compile(r"\b(pos[- ]graduacao|mba|especializacao|mestrado|doutorado)\b")
+_SUPERIOR = re.compile(
+    r"\b(graduacao|bacharelado|licenciatura|engenharia|tecnologo|tecnologia em|faculdade|universidade)\b"
+)
+_TECNICO = re.compile(r"\b(tecnico em|curso tecnico)\b")
+_MEDIO = re.compile(r"\bensino medio\b")
+_ESCOLA = re.compile(r"\b(universidade|faculdade|instituto|escola|centro|colegio|senai|senac|ifpe|uf\w*)\b")
+_ANO = re.compile(r"\b(19|20)\d{2}\b")
+
+
+def _secao(texto: str, titulos: Iterable[str]) -> list[str]:
+    """Linhas (sem marcador de lista) da primeira seção com um destes títulos ("## Formação" ou só
+    "Formação" numa linha), até a próxima seção."""
+    alvos = set(titulos)
+    linhas: list[str] = []
+    dentro = False
+    for bruta in texto.splitlines():
+        titulo = normalizar(bruta.strip().strip("#*: ").strip())
+        if titulo in _SECOES_DO_CURRICULO or bruta.lstrip().startswith("#"):
+            if dentro:
+                break
+            dentro = titulo in alvos
+            continue
+        if dentro and (limpa := bruta.strip().lstrip("-*• ").strip()):
+            linhas.append(limpa)
+    return linhas
+
+
+def _nivel_da_formacao(linha: str) -> str:
+    """Nível de escolaridade de uma linha de formação, só quando está claro (senão, "")."""
+    n = normalizar(linha)
+    if _CURSANDO.search(n):
+        return "superior_cursando" if _SUPERIOR.search(n) and not _POS.search(n) else ""
+    if not _CONCLUIDO.search(n):
+        return ""
+    for regex, nivel in ((_POS, "pos"), (_SUPERIOR, "superior"), (_TECNICO, "tecnico"), (_MEDIO, "medio")):
+        if regex.search(n):
+            return nivel
+    return ""
+
+
+def _escolaridade(texto: str) -> dict[str, Any]:
+    """Escolaridade da primeira linha da seção de formação, quando o nível está claro no texto
+    (ex.: "Engenharia da Computação, Universidade X, concluído em 2025")."""
+    linhas = _secao(texto, _ESCOLARIDADE_TITULOS)
+    nivel = _nivel_da_formacao(linhas[0]) if linhas else ""
+    if not nivel:
+        return {}
+    valores: dict[str, Any] = {"escolaridade.nivel": nivel}
+    partes = [p.strip(" .") for p in re.split(r"\s*[,|;]\s*|\s+-\s+", linhas[0]) if p.strip(" .")]
+    if nivel != "medio" and partes and not _ESCOLA.search(normalizar(partes[0])):
+        valores["escolaridade.curso"] = partes[0]
+    if escola := next((p for p in partes if _ESCOLA.search(normalizar(p))), ""):
+        valores["escolaridade.instituicao"] = escola
+    if anos := [a.group(0) for a in _ANO.finditer(linhas[0])]:
+        valores["escolaridade.conclusao"] = anos[-1]
+    return valores
+
+
+def _idiomas(texto: str) -> list[dict[str, str]]:
+    """Idiomas com nível claro da seção de idiomas (sem o português)."""
+    idiomas: list[dict[str, str]] = []
+    for linha in _secao(texto, _IDIOMAS_TITULOS):
+        if normalizar(linha).startswith("portugues"):
+            continue
+        try:
+            idiomas += _ler_idiomas(linha.rstrip("."))
+        except ValueError:
+            continue
+    return idiomas
+
+
 def dados_do_curriculo(texto: str) -> dict[str, Any]:
-    """Dados óbvios do currículo (e-mail, telefone, LinkedIn, cidade e UF), para pré-preencher."""
+    """Dados óbvios do currículo (e-mail, telefone, LinkedIn, cidade e UF; escolaridade e idiomas
+    quando estão claros), para pré-preencher. A pessoa confere tudo no formulário."""
     valores: dict[str, Any] = {}
     for chave, regex in (("contato.email", _EMAIL), ("contato.linkedin", _LINKEDIN)):
         if achado := regex.search(texto):
@@ -283,6 +370,9 @@ def dados_do_curriculo(texto: str) -> dict[str, Any]:
         if achado.group(2) in SIGLAS:
             valores["localizacao.cidade"], valores["localizacao.estado"] = achado.group(1), achado.group(2)
             break
+    valores.update(_escolaridade(texto))
+    if idiomas := _idiomas(texto):
+        valores["idiomas"] = idiomas
     return valores
 
 

@@ -11,7 +11,10 @@ from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.infra.arquivos import gravar_texto_atomico, gravar_yaml, ler_yaml
 
 EXTENSOES_CV = frozenset({".pdf", ".docx", ".md", ".txt"})
-ARQUIVOS_GERADOS = frozenset({"analise.md", "respostas.md", "curriculo.txt", "formulario.md"})
+# Arquivos que o próprio sistema grava em entrada/: nunca contam como o currículo da pessoa.
+ARQUIVOS_GERADOS = frozenset(
+    {"analise.md", "respostas.md", "curriculo.txt", "formulario.md", "conferencia-base.md"}
+)
 SUBPASTAS = ("entrada", "vagas/bruto", "candidaturas")
 
 

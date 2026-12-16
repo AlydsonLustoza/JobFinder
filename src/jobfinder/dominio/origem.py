@@ -63,7 +63,9 @@ janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro 
 para pelo pela pelos pelas como com sem desde durante tambem alem assim este esta esse essa estes estas
 nesse nessa neste nesta isso aqui onde quando muito muita mais menos sempre ainda entre sobre ate apos antes
 cada todo toda todos todas outro outra outros outras qual quais porque pois porem contudo entao
-uso usei fiz fui sou assunto
+uso usei fiz fez fui sou assunto
+nome linguagem linguagens framework frameworks biblioteca bibliotecas versionamento ambiente metodo metodos
+metodologia metodologias codigo tecnologia tecnologias
 esses essas aquele aquela aqueles aquelas nosso nossa nossos nossas ele ela eles elas me lhe
 """
 
@@ -176,11 +178,35 @@ def _blocos_de_respostas(texto: str) -> list[tuple[str, list[str]]]:
     return blocos
 
 
+_DA_ESCOLARIDADE: dict[str, str] = {
+    "medio": "ensino médio completo",
+    "tecnico": "curso técnico técnica formado formada",
+    "superior_cursando": "graduação graduando graduanda ensino superior cursando",
+    "superior": "graduação graduado graduada formado formada bacharel bacharelado ensino superior completo",
+}
+
+
+def palavras_da_escolaridade(escolaridade: object) -> str:
+    """Palavras que a escolaridade do perfil já comprova: quem tem faculdade completa é "formado" e tem
+    "graduação"; quem fez Engenharia é "engenheiro" (decisão do usuário, 2026-12-16)."""
+    if not isinstance(escolaridade, Mapping):
+        return ""
+    nivel = str(escolaridade.get("nivel") or "")
+    concluida = nivel in ("superior", "pos")
+    palavras = _DA_ESCOLARIDADE.get("superior" if nivel == "pos" else nivel, "")
+    if nivel == "pos":
+        palavras += " pós-graduação pós-graduado pós-graduada especialização"
+    if concluida and normalizar(str(escolaridade.get("curso") or "")).startswith("engenharia"):
+        palavras += " engenheiro engenheira"
+    return palavras
+
+
 def montar_origens(curriculo_base: str, respostas: str, perfil: Mapping[str, Any]) -> Origens:
     """Junta as origens aceitas. Linhas de resposta "não" (``- X: não.``) não valem como origem:
     viram itens negados, assim como ``requisitos_que_nao_tem`` do perfil. Um "sim" mais novo sobre o
     mesmo item (``- X: sim.``) desfaz o "não": vale a resposta mais recente."""
     formulario = " ".join(v for campo in CAMPOS_DO_FORMULARIO for v in _valores(perfil.get(campo)))
+    formulario += " " + palavras_da_escolaridade(perfil.get("escolaridade"))
     negados: list[str] = [str(n) for n in _valores(perfil.get("requisitos_que_nao_tem"))]
     blocos: list[BlocoDeRespostas] = []
     for rodada, linhas in _blocos_de_respostas(respostas):

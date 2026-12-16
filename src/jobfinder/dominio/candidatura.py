@@ -18,6 +18,7 @@ from jobfinder.dominio.nota import (
     Nota,
     Saberes,
     Situacao,
+    cursos_pedidos,
     e_comportamento,
 )
 from jobfinder.dominio.texto import gerar_id
@@ -145,12 +146,18 @@ def ler_dados(dados: object, origem: str) -> DadosDaCandidatura:
 
 def palavras_chave(requisitos: Sequence[RequisitoDaVaga]) -> tuple[str, tuple[str, ...]]:
     """(principal, outras): requisitos da vaga que a pessoa tem. A principal é o primeiro obrigatório
-    (ou, se não houver, o primeiro desejável); o currículo precisa citá-la com as mesmas palavras."""
-    tem = [r for r in requisitos if r.situacao == "tem"]
+    (ou, se não houver, o primeiro desejável); o currículo precisa citá-la com as mesmas palavras.
+    Curso pedido ("Graduação em X, Y ou afins") não entra: a Formação, que o script monta, já mostra o
+    curso da pessoa, e copiar a frase da vaga diria cursos que ela não fez."""
+    tem = [r for r in requisitos if r.situacao == "tem" and not e_curso(r.nome)]
     if not tem:
         return "", ()
     principal = next((r for r in tem if r.obrigatorio), tem[0])
     return principal.nome, tuple(r.nome for r in tem if r is not principal)
+
+
+def e_curso(requisito: str) -> bool:
+    return bool(cursos_pedidos(requisito)[0])
 
 
 def montar_dados(
@@ -174,6 +181,7 @@ def montar_dados(
     )
 
 
+_CURSO_NA_FORMACAO = " (curso: já aparece na Formação, que o script monta; não copie esta frase da vaga)"
 _SITUACAO_TEXTO = {"tem": "a pessoa tem", "nao_tem": "a pessoa NÃO tem", "incerto": "não confirmado"}
 
 
@@ -219,6 +227,7 @@ def texto_da_vaga(dados: DadosDaCandidatura) -> str:
         linhas += [
             f"- {r.nome} ({'obrigatório' if r.obrigatorio else 'desejável'}): {_SITUACAO_TEXTO[r.situacao]}"
             + (" (soft skill: não precisa de comprovação)" if r.comportamento and r.situacao == "tem" else "")
+            + (_CURSO_NA_FORMACAO if r.situacao == "tem" and e_curso(r.nome) else "")
             for r in dados.requisitos
         ]
     descricao = v.descricao.replace(INICIO_DO_TEXTO, "").replace(FIM_DO_TEXTO, "").strip()

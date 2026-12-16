@@ -4,7 +4,14 @@ from collections.abc import Sequence
 
 import pytest
 
-from jobfinder.dominio.origem import Origens, Vocabulario, conferir_origem, montar_origens, raiz
+from jobfinder.dominio.origem import (
+    Origens,
+    Vocabulario,
+    conferir_origem,
+    montar_origens,
+    palavras_da_escolaridade,
+    raiz,
+)
 
 BASE = """# Ana Lima
 
@@ -140,6 +147,11 @@ def test_comentarios_e_palavras_comuns_sao_ignorados() -> None:
         "Essas experiências me ajudaram a crescer.",
         "Organizei a planilha. Atendia clientes na recepção.",
         "Ofereceu-se para cuidar da planilha.",
+        # rótulos de currículo e verbos curtos (teste com pessoa fictícia, 2026-12-16)
+        "Nome: Planilha",
+        "Linguagens: Planilha. Frameworks e bibliotecas: Planilha.",
+        "Versionamento: Planilha. Ambiente: Planilha. Métodos de trabalho: Planilha.",
+        "Fez a planilha. Código na planilha.",
     ],
 )
 def test_palavra_comum_no_inicio_da_frase_nao_e_dado(linha: str) -> None:
@@ -169,3 +181,15 @@ def test_juntar_vocabularios() -> None:
     junto = Vocabulario.de_texto("Excel 2024").juntar(Vocabulario.de_texto("Empatia ana@x.invalid"))
     assert junto.tem_palavra("Empatia") and junto.tem_palavra("Excel")
     assert "2024" in junto.numeros and "ana@x.invalid" in junto.enderecos
+
+
+def test_escolaridade_do_perfil_comprova_graduacao_e_engenheiro() -> None:
+    """Quem tem Engenharia da Computação completa é formado, tem graduação e é engenheiro."""
+    perfil = {"escolaridade": {"nivel": "superior", "curso": "Engenharia da Computação"}}
+    origens = montar_origens("# Caio\n", "", perfil)
+    texto = "# Caio\n## Resumo\nEngenheiro da Computação formado, com graduação concluída.\n"
+    assert conferir_origem(texto, "currículo", origens).achados == []
+    assert "engenheiro" not in palavras_da_escolaridade({"nivel": "superior_cursando", "curso": "Engenharia"})
+    assert "graduacao" not in palavras_da_escolaridade({"nivel": "medio"})
+    assert "pós-graduação" in palavras_da_escolaridade({"nivel": "pos", "curso": "Direito"})
+    assert palavras_da_escolaridade(None) == ""

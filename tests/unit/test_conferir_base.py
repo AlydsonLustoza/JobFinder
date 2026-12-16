@@ -70,3 +70,8 @@ def test_conferir_base(tmp_path: Path) -> None:
     assert [a.item for a in resultado.do_tipo("confirmar")] == ["SAP"]
     texto = (pessoa.pasta / "entrada" / "conferencia-base.md").read_text(encoding="utf-8")
     assert "- situação: **confirmar**" in texto and '"SAP"' in texto
+
+    # currículo original em .md: o conferencia-base.md gravado acima não conta como um segundo currículo
+    (pessoa.pasta / "entrada" / "curriculo.txt").rename(pessoa.pasta / "entrada" / "curriculo.md")
+    assert [p.name for p in repo.curriculos(pessoa)] == ["curriculo.md"]
+    assert [a.item for a in setup.conferir_base(repo, pessoa, HOJE).do_tipo("confirmar")] == ["SAP"]

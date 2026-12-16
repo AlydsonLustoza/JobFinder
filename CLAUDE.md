@@ -25,7 +25,7 @@ Prioridade: código claro e testado, depois seguro, e só então otimizar o que 
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict`, `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 546 testes, 98%).
+- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 564 testes, 98%).
 - Mensagens pela biblioteca `logging`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; stack trace só com `--debug`.
 - Ambiente isolado com `uv` (`.venv`), dependências fixadas em `uv.lock`.
 
@@ -113,7 +113,7 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 |---|---|
 | `novo "Nome"`, `lista`, `usar <id>`, `ativa` | cadastro e pessoa ativa |
 | `guia` | o que falta fazer para a pessoa e o próximo passo, com quem faz cada um (você, script ou IA); não grava nada |
-| `perguntas` | faz no terminal, uma por vez, as perguntas pendentes (do perfilador, dados sem origem do currículo base e das candidaturas, requisitos incertos) e grava cada resposta na hora, como `responder` e `confirmar`; Enter pula, Ctrl+C para. A pessoa roda no terminal dela (o agente não consegue: o comando espera a pessoa digitar) |
+| `perguntas` | faz no terminal, uma por vez, as perguntas pendentes (do perfilador e as pendências do perfil, dados sem origem do currículo base e das candidaturas, requisitos incertos) e grava cada resposta na hora, como `responder` e `confirmar`; Enter pula, Ctrl+C para. A pessoa roda no terminal dela (o agente não consegue: o comando espera a pessoa digitar) |
 | `curriculo` | encontra o currículo e converte DOCX e PDF para texto (PDF escaneado vai direto para a IA) |
 | `formulario [--refazer]`, `preferencias` | gera o formulário já preenchido; lê as respostas e grava o `perfil.yml` (pergunta 8 vai para `respostas.md`) |
 | `validar`, `resumo` | confere o `perfil.yml`; mostra o perfil em linguagem simples |

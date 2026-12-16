@@ -170,9 +170,9 @@ def _ativa(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
 
 
 def _curriculo(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
-    pessoa = pessoas.exigir_ativa(repo)
+    pessoa = _pessoa_ativa(repo)
     preparado = pessoas.preparar_curriculo(repo, pessoa, {".docx": docx_para_texto, ".pdf": pdf_para_texto})
-    log.info("%s", preparado.caminho.relative_to(repo.raiz).as_posix())
+    log.info("Currículo lido: %s", preparado.caminho.relative_to(repo.raiz).as_posix())
     if preparado.aviso:
         log.warning("Atenção: %s", preparado.aviso)
     return SAIDA_OK
@@ -499,7 +499,11 @@ def _preparar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int
             dados.vaga.empresa or "empresa não informada",
             dados.nota or "-",
         )
-    log.info("Próximo passo: o redator (IA) escreve curriculo.md e mensagem.md (/apply).")
+        if candidatura.tem_textos(repo, pessoa, dados.pasta):
+            log.info(
+                "  os textos do redator continuam; confira de novo: python jf.py conferir %s", dados.codigo
+            )
+    log.info("Próximo passo: python jf.py guia")
     return SAIDA_OK
 
 
@@ -671,7 +675,7 @@ def _perguntas(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
         log.info("Lista de vagas atualizada: %s", armazem.arquivo_da_lista)
     for codigo in sorted(feito.candidaturas):
         log.info("Confira de novo o texto da vaga: python jf.py conferir %s", codigo)
-    if feito.perfilador or feito.base:
+    if feito.perfilador or feito.lacunas or feito.base:
         log.info("O perfilador usa as respostas no próximo /setup (no Claude Code).")
     log.info("Para ver o próximo passo: python jf.py guia")
     return SAIDA_OK

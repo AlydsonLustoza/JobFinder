@@ -21,9 +21,11 @@ from jobfinder.dominio.conferencia import (
     aplicar_correcoes,
     assinatura,
     conferir_textos,
+    contar_reprovadas,
     correcoes_seguras,
     filtrar_portugues,
     ler_conferencia,
+    ler_reprovadas,
     texto_da_conferencia,
     tirar_dado_negado,
 )
@@ -62,6 +64,16 @@ def test_palavras_chave() -> None:
     assert palavras_chave(reqs) == ("Excel", ("Word",))
     assert palavras_chave(reqs[:1]) == ("Word", ())
     assert palavras_chave(reqs[1:2]) == ("", ())
+
+
+def test_curso_pedido_nao_e_palavra_chave() -> None:
+    """A Formação (montada pelo script) já mostra o curso: copiar a frase da vaga citaria cursos que a
+    pessoa não fez ("Ciências da Computação" para quem fez Engenharia da Computação)."""
+    curso = "Graduação em Ciências da Computação, Engenharia da Computação ou afins"
+    reqs = [RequisitoDaVaga(curso, True, "tem"), RequisitoDaVaga("Python", True, "tem")]
+    assert palavras_chave(reqs) == ("Python", ())
+    d = replace(dados(), requisitos=tuple(reqs))
+    assert f"- {curso} (obrigatório): a pessoa tem (curso: já aparece na Formação" in texto_da_vaga(d)
 
 
 def dados(**mudancas: object) -> DadosDaCandidatura:
@@ -215,6 +227,43 @@ def test_filtrar_portugues() -> None:
         ProblemaPortugues("CONCORDANCIA", "GRAMMAR", "Concordância.", "as coisa"),
     ]
     assert [p.trecho for p in filtrar_portugues(problemas, [vocabulario])] == ["exelente", "as coisa"]
+    # trecho escrito assim pela própria pessoa (currículo base ou respostas) não reprova
+    da_pessoa = [
+        ProblemaPortugues("CONCORDANCIA", "GRAMMAR", "Concordância.", "das sprints"),
+        ProblemaPortugues("CONCORDANCIA", "GRAMMAR", "Concordância.", "as coisa"),
+    ]
+    origem = "Organizava as tarefas das sprints no Jira."
+    assert [p.trecho for p in filtrar_portugues(da_pessoa, [], origem)] == ["as coisa"]
+
+
+def test_conferir_usa_as_respostas_contra_falso_erro_de_portugues() -> None:
+    problema = ProblemaPortugues("CONCORDANCIA", "GRAMMAR", "Concordância.", "das sprints")
+    sem = conferir_textos(dados(), CURRICULO, MENSAGEM, origens(), portugues=[problema])
+    com = conferir_textos(
+        dados(),
+        CURRICULO,
+        MENSAGEM,
+        origens(),
+        portugues=[problema],
+        respostas="- Jira: sim. Tarefas das sprints.",
+    )
+    assert sem.situacao == "reprovado" and com.situacao == "aprovado"
+
+
+def test_contar_reprovadas() -> None:
+    problema = ProblemaPortugues("CONCORDANCIA", "GRAMMAR", "Concordância.", "as coisa")
+    ruim = conferir_textos(dados(), CURRICULO, MENSAGEM, origens(), portugues=[problema])
+    boa = conferir_textos(dados(), CURRICULO, MENSAGEM, origens(), portugues=[])
+    outra = conferir_textos(dados(), CURRICULO + "- Word\n", MENSAGEM, origens(), portugues=[problema])
+    assert contar_reprovadas(None, ruim) == 1 and contar_reprovadas(None, boa) == 0
+    ruim.reprovadas = 1
+    primeira = texto_da_conferencia(ruim, "2026-12-16")
+    assert ler_reprovadas(primeira) == 1 and ler_reprovadas("nada") == 0
+    assert contar_reprovadas(primeira, ruim) == 1  # o mesmo texto conferido de novo não é outra rodada
+    assert contar_reprovadas(primeira, outra) == 2  # texto novo (rodada do redator), reprovado de novo
+    assert contar_reprovadas(primeira, boa) == 1  # aprovado: guarda a contagem
+    antiga = primeira.replace("<!-- reprovadas: 1 -->", "")  # conferência gravada antes da contagem
+    assert contar_reprovadas(antiga, ruim) == 1
 
 
 @pytest.mark.parametrize(

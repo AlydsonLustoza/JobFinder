@@ -11,6 +11,7 @@ from jobfinder.dominio.candidatura import PASTA_CANDIDATURAS
 from jobfinder.dominio.conferencia import ler_conferencia
 from jobfinder.dominio.formulario import bloco_de_respostas
 from jobfinder.dominio.guia import (
+    RODADA_LACUNAS,
     RODADA_PERFILADOR,
     BaseConferida,
     Conferida,
@@ -27,7 +28,7 @@ from jobfinder.dominio.guia import (
 )
 from jobfinder.dominio.origem import TITULO_SEM_ORIGEM
 from jobfinder.dominio.pessoa import Pessoa
-from jobfinder.dominio.texto import normalizar
+from jobfinder.dominio.texto import lista_de_textos, normalizar
 from jobfinder.servicos import acompanhamento, candidatura, setup
 from jobfinder.servicos.filtro import ResultadoFiltro
 
@@ -66,7 +67,8 @@ def _candidaturas(
     estados: list[EstadoDaCandidatura] = []
     perguntas: dict[str, tuple[str, ...]] = {}
     for c in acompanhamento.ler_todas(repo, pessoa):
-        conferencia, itens = candidatura.estado_da_conferencia(repo, pessoa, c.pasta)
+        estado = candidatura.estado_da_conferencia(repo, pessoa, c.pasta)
+        conferencia, itens = estado.situacao, estado.a_confirmar
         # a conferência reprovada também pode ter dados a confirmar (a pessoa responde antes do redator)
         com_itens = conferencia in ("confirmar", "reprovado")
         faltam = [i for i in itens if normalizar(i) not in feitos] if com_itens else []
@@ -82,6 +84,7 @@ def _candidaturas(
                 tem_docx=repo.existe(pessoa, f"{PASTA_CANDIDATURAS}/{c.pasta}/{candidatura.CURRICULO_DOCX}"),
                 enviada=bool(c.acompanhamento.enviada_em),
                 dias_sem_resposta=c.dias_sem_resposta(hoje),
+                reprovadas=estado.reprovadas,
             )
         )
     return estados, perguntas
@@ -120,8 +123,17 @@ def levantar(
         candidaturas=tuple(estados),
         dias_para_followup=dias,
     )
+    perfil = repo.ler_perfil(pessoa) or {}
+    lacunas = tuple(
+        t for t in lista_de_textos(perfil.get("pendencias")) if normalizar(t) not in feitas.lacunas
+    )
     pendencias = Pendencias(
-        perfilador, base_faltam, _requisitos(resultado), a_confirmar, assinatura_da_analise(perguntas)
+        perfilador,
+        base_faltam,
+        _requisitos(resultado),
+        a_confirmar,
+        assinatura_da_analise(perguntas),
+        lacunas,
     )
     return situacao, pendencias
 
@@ -140,13 +152,15 @@ def _gravar_feitas(repo: RepositorioPessoas, pessoa: Pessoa, feitas: PerguntasFe
 @dataclass(slots=True)
 class Respondidas:
     perfilador: int = 0
+    lacunas: int = 0
     base: int = 0
     requisitos: int = 0
+    confirmados: int = 0  # dados das candidaturas respondidos
     candidaturas: set[str] = field(default_factory=set)  # códigos das vagas com dado respondido
     interrompido: bool = False
 
     def total(self) -> int:
-        return self.perfilador + self.base + self.requisitos + len(self.candidaturas)
+        return self.perfilador + self.lacunas + self.base + self.requisitos + self.confirmados
 
 
 _SIM = frozenset({"s", "sim"})
@@ -204,6 +218,38 @@ def _perfilador(
             _gravar_feitas(repo, pessoa, replace(antes, analise=analise, perfilador=ja | set(feitas)))
 
 
+def _lacunas(
+    repo: RepositorioPessoas,
+    pessoa: Pessoa,
+    *,
+    lacunas: tuple[str, ...],
+    ler: Leitor,
+    avisar: Aviso,
+    hoje: date,
+    feito: "Respondidas",
+) -> None:
+    """O que o perfilador anotou como pendência (o que ainda falta saber). Como nas perguntas do
+    perfilador, só a resposta vai para respostas.md, nunca o texto da pendência."""
+    avisar("\nAinda falta saber isto para o seu currículo:")
+    linhas: list[str] = []
+    feitas: set[str] = set()
+    try:
+        for lacuna in lacunas:
+            avisar(f"\n- {lacuna}")
+            if resposta := " ".join(ler("Resposta (Enter para pular): ").split()):
+                linhas.append(f"- {resposta}")
+                feito.lacunas += 1
+            feitas.add(normalizar(lacuna))
+    finally:
+        if linhas:
+            atual = repo.ler_texto(pessoa, setup.RESPOSTAS) or setup.CABECALHO_RESPOSTAS
+            bloco = bloco_de_respostas(hoje.isoformat(), RODADA_LACUNAS, "\n".join(linhas))
+            repo.gravar_texto(pessoa, setup.RESPOSTAS, atual.rstrip("\n") + "\n" + bloco)
+        if feitas:
+            antes = ler_feitas(repo, pessoa)
+            _gravar_feitas(repo, pessoa, replace(antes, lacunas=antes.lacunas | feitas))
+
+
 def _confirmar(
     repo: RepositorioPessoas,
     pessoa: Pessoa,
@@ -227,6 +273,29 @@ def _confirmar(
         if tirados:
             avisar(f'  "{item}" saiu de {tirados} item(ns) de lista do currículo.')
     return True
+
+
+def _requisitos_incertos(
+    repo: RepositorioPessoas,
+    pessoa: Pessoa,
+    *,
+    requisitos: tuple[Requisito, ...],
+    ler: Leitor,
+    avisar: Aviso,
+    hoje: date,
+    feito: "Respondidas",
+) -> None:
+    """Requisitos que as vagas pedem e a pessoa ainda não disse se tem (gravados como `responder`)."""
+    avisar("\nAs vagas pedem isto, e ainda não sei se você tem:")
+    for req in requisitos:
+        tipo = "obrigatório em pelo menos uma" if req.obrigatorio else "desejável"
+        avisar(f"\n{req.nome}: {req.vagas} vaga(s), {tipo}.")
+        tem = _sim_ou_nao(ler, avisar, "Você tem?")
+        if tem is None:
+            continue
+        detalhes = _detalhes(ler, "Onde aprendeu ou usou, e quando?") if tem else ""
+        setup.responder(repo, pessoa, req.nome, tem=tem, detalhes=detalhes, hoje=hoje)
+        feito.requisitos += 1
 
 
 def fazer_perguntas(
@@ -254,6 +323,8 @@ def fazer_perguntas(
                 hoje=hoje,
                 feito=feito,
             )
+        if pendencias.lacunas:
+            _lacunas(repo, pessoa, lacunas=pendencias.lacunas, ler=ler, avisar=avisar, hoje=hoje, feito=feito)
         if pendencias.base:
             avisar("\nO currículo base diz isto, mas não achei no seu currículo nem nas suas respostas:")
         for item in pendencias.base:
@@ -265,21 +336,15 @@ def fazer_perguntas(
                     repo, pessoa, replace(antes, base_puladas=antes.base_puladas | {normalizar(item)})
                 )
         if pendencias.requisitos:
-            avisar("\nAs vagas pedem isto, e ainda não sei se você tem:")
-        for req in pendencias.requisitos:
-            tipo = "obrigatório em pelo menos uma" if req.obrigatorio else "desejável"
-            avisar(f"\n{req.nome}: {req.vagas} vaga(s), {tipo}.")
-            tem = _sim_ou_nao(ler, avisar, "Você tem?")
-            if tem is None:
-                continue
-            detalhes = _detalhes(ler, "Onde aprendeu ou usou, e quando?") if tem else ""
-            setup.responder(repo, pessoa, req.nome, tem=tem, detalhes=detalhes, hoje=hoje)
-            feito.requisitos += 1
+            _requisitos_incertos(
+                repo, pessoa, requisitos=pendencias.requisitos, ler=ler, avisar=avisar, hoje=hoje, feito=feito
+            )
         if pendencias.candidaturas:
             avisar("\nO currículo de uma vaga diz isto, mas não achei no currículo base nem nas respostas:")
         for item, vagas in pendencias.candidaturas.items():
             avisar(f"\nVaga(s): {', '.join(vagas)}")
             if _confirmar(repo, pessoa, item=item, vagas=vagas, ler=ler, avisar=avisar, hoje=hoje):
+                feito.confirmados += 1
                 feito.candidaturas.update(vagas)
     except (EOFError, KeyboardInterrupt):
         feito.interrompido = True

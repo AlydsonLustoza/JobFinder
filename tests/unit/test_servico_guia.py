@@ -107,6 +107,7 @@ def test_perguntas_de_requisito_e_de_candidatura(ambiente: Ambiente) -> None:  #
     )
     feito = perguntar(ambiente, pendencias, conversa)
     assert (feito.requisitos, feito.candidaturas, feito.interrompido) == (1, {CODIGO, "outra-vaga"}, False)
+    assert feito.total() == 2  # conta respostas, não vagas
     assert "Responda sim, não, ou só aperte Enter para pular." in conversa.avisos
     texto = respostas(pessoa)
     assert "- Excel avançado: sim. no estágio, em 2025" in texto and "- SAP: não." in texto
@@ -162,3 +163,23 @@ def test_perguntas_do_setup_e_interrupcao(tmp_path: Path) -> None:
 
     (entrada / "conferencia-base.md").write_text("- situação: **aprovado**\n", encoding="utf-8")
     assert guia.levantar(repo, pessoa, None, HOJE)[0].base == "aprovado"
+
+
+def test_pendencias_do_perfil_viram_perguntas(tmp_path: Path) -> None:
+    """O que o perfilador anotou como pendência no perfil é perguntado uma vez; só a resposta é gravada."""
+    repo = RepositorioPessoasArquivos(tmp_path)
+    pessoa = repo.criar("ana-lima", "Ana Lima", date(2026, 12, 16))
+    amb = (repo, pessoa, ArmazemEmMemoria())
+    (pessoa.pasta / "perfil.yml").write_text(
+        "pendencias:\n  - nome exato do curso de AWS\n  - empresa de 2021\n", encoding="utf-8"
+    )
+    _, pendencias = guia.levantar(repo, pessoa, None, HOJE)
+    assert pendencias.lacunas == ("nome exato do curso de AWS", "empresa de 2021")
+    feito = perguntar(amb, pendencias, Conversa("Cloud Practitioner, concluído em 2024", ""))
+    assert (feito.lacunas, feito.total(), feito.interrompido) == (1, 1, False)
+    texto = respostas(pessoa)
+    assert (
+        "setup (pendências do currículo base)" in texto and "- Cloud Practitioner, concluído em 2024" in texto
+    )
+    assert "nome exato" not in texto  # a pendência não vale como origem
+    assert guia.levantar(repo, pessoa, None, HOJE)[1].lacunas == ()  # pulada também conta como feita

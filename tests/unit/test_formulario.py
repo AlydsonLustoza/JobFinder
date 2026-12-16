@@ -132,6 +132,40 @@ def test_dados_do_curriculo() -> None:
     assert f.dados_do_curriculo("sem nada") == {}
 
 
+def test_dados_do_curriculo_escolaridade_e_idiomas() -> None:
+    texto = (
+        "# Caio\n\n## Formação\n\n"
+        "- Engenharia da Computação, Universidade Federal X (UFX), concluído em 2025.\n\n"
+        "## Idiomas\n\n- Português: nativo.\n- Inglês: intermediário.\n- Espanhol básico\n\n"
+        "## Cursos\n- Excel\n"
+    )
+    assert f.dados_do_curriculo(texto) == {
+        "escolaridade.nivel": "superior",
+        "escolaridade.curso": "Engenharia da Computação",
+        "escolaridade.instituicao": "Universidade Federal X (UFX)",
+        "escolaridade.conclusao": "2025",
+        "idiomas": [
+            {"idioma": "Inglês", "nivel": "intermediario"},
+            {"idioma": "Espanhol", "nivel": "basico"},
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("linha", "nivel"),
+    [
+        ("Administração - Faculdade Y - cursando, previsão 2027", "superior_cursando"),
+        ("Técnico em Enfermagem - Escola Z - concluído em 2020", "tecnico"),
+        ("Ensino médio completo - Escola Estadual W", "medio"),
+        ("MBA em Gestão - Faculdade Y - concluído em 2022", "pos"),
+        ("Pedagogia - Faculdade Y - 2020", ""),  # sem dizer se terminou: a pessoa preenche
+    ],
+)
+def test_nivel_da_formacao_so_quando_esta_claro(linha: str, nivel: str) -> None:
+    valores = f.dados_do_curriculo(f"FORMAÇÃO\n{linha}\nEXPERIÊNCIA\nLoja")
+    assert valores.get("escolaridade.nivel", "") == nivel
+
+
 def test_habilidades_so_aceitam_as_listas_do_perfilador() -> None:
     perfil = f.aplicar_habilidades({"nome": "Ana"}, {"palavras_chave": ["Excel"], "pendencias": None})
     assert perfil == {"nome": "Ana", "palavras_chave": ["Excel"], "pendencias": []}

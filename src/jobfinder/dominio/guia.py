@@ -22,6 +22,8 @@ QUEM_TEXTO: dict[Quem, str] = {
     "ia": "IA, no Claude Code",
 }
 RODADA_PERFILADOR = "setup (perguntas do perfilador)"
+RODADA_LACUNAS = "setup (pendências do currículo base)"
+RODADAS_DO_REDATOR = 2  # o mesmo limite do /apply: depois, a pessoa decide
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,9 +51,16 @@ class Pendencias:
     requisitos: tuple[Requisito, ...] = ()
     candidaturas: dict[str, tuple[str, ...]] = field(default_factory=dict)  # dado -> códigos das vagas
     analise: str = ""  # assinatura das perguntas atuais do perfilador (ver ``PerguntasFeitas``)
+    lacunas: tuple[str, ...] = ()  # pendências do perfil (o que falta saber), ainda não perguntadas
 
     def total(self) -> int:
-        return len(self.perfilador) + len(self.base) + len(self.requisitos) + len(self.candidaturas)
+        return (
+            len(self.perfilador)
+            + len(self.base)
+            + len(self.requisitos)
+            + len(self.candidaturas)
+            + len(self.lacunas)
+        )
 
 
 Conferida = Literal["", "desatualizada", "aprovado", "confirmar", "reprovado", "incompleto"]
@@ -66,6 +75,7 @@ class EstadoDaCandidatura:
     tem_docx: bool
     enviada: bool
     dias_sem_resposta: int | None  # None: não enviada ou a empresa já respondeu
+    reprovadas: int = 0  # versões do texto já reprovadas (rodadas do redator)
 
 
 BaseConferida = Literal["", "aprovado", "perguntar", "refazer"]
@@ -133,6 +143,7 @@ def _setup(s: Situacao, p: Pendencias) -> list[Passo]:
                 ),
             ),
             (s.base in ("perguntar", "refazer"), _REFAZER_BASE),
+            (bool(p.lacunas), _PERGUNTAR),
         ]
     )
     return [passo] if passo else []
@@ -158,6 +169,15 @@ def _candidatura(c: EstadoDaCandidatura, dias: int) -> Passo | None:
                 Passo("script", f"confira o texto da vaga {codigo}", f"python jf.py conferir {codigo}"),
             ),
             (com_perguntas, _PERGUNTAR),
+            (
+                c.conferencia == "reprovado" and c.reprovadas >= RODADAS_DO_REDATOR,
+                Passo(
+                    "voce",
+                    f"a vaga {codigo} continua reprovada depois de {c.reprovadas} rodadas do redator: "
+                    "corrija o corpo.md à mão (veja conferencia.md) e confira de novo, ou deixe a vaga",
+                    f"python jf.py conferir {codigo}",
+                ),
+            ),
             (
                 c.conferencia == "reprovado",
                 Passo(
@@ -269,6 +289,7 @@ class PerguntasFeitas:
     analise: str = ""  # assinatura das perguntas do perfilador a que ``perfilador`` se refere
     perfilador: frozenset[int] = frozenset()  # números já feitos
     base_puladas: frozenset[str] = frozenset()  # dados do currículo base pulados (normalizados)
+    lacunas: frozenset[str] = frozenset()  # pendências do perfil já perguntadas (normalizadas)
 
     @classmethod
     def de_dict(cls, dados: Mapping[str, Any] | None) -> "PerguntasFeitas":
@@ -280,6 +301,7 @@ class PerguntasFeitas:
                 n for n in (numeros if isinstance(numeros, list) else []) if isinstance(n, int)
             ),
             base_puladas=frozenset(normalizar(t) for t in lista_de_textos(dados.get("base_puladas"))),
+            lacunas=frozenset(normalizar(t) for t in lista_de_textos(dados.get("lacunas"))),
         )
 
     def para_texto(self) -> str:
@@ -287,6 +309,7 @@ class PerguntasFeitas:
             "analise": self.analise,
             "perfilador": sorted(self.perfilador),
             "base_puladas": sorted(self.base_puladas),
+            "lacunas": sorted(self.lacunas),
         }
         cabecalho = "# Gravado por python jf.py perguntas: perguntas já feitas (respondidas ou puladas).\n"
         return cabecalho + yaml.safe_dump(dados, allow_unicode=True, sort_keys=False)

@@ -57,6 +57,7 @@ def comandos(s: Situacao, p: Pendencias = NADA) -> list[str]:
         ({"base": ""}, NADA, "python jf.py conferir-base"),
         ({"base": "perguntar"}, NADA, "/setup"),  # o que foi pulado sai do texto: refazer
         ({"base": "refazer"}, NADA, "/setup"),
+        ({}, Pendencias(lacunas=("nome do curso de AWS",)), "python jf.py perguntas"),
     ],
 )
 def test_setup_um_passo_por_vez(mudanca: dict[str, object], pendencias: Pendencias, comando: str) -> None:
@@ -177,3 +178,19 @@ def test_registro_das_perguntas_feitas() -> None:
     assert PerguntasFeitas.de_dict({"perfilador": "1", "base_puladas": ["Power BI"]}) == PerguntasFeitas(
         base_puladas=frozenset({"power bi"})
     )
+
+
+def test_candidatura_reprovada_depois_de_duas_rodadas_vai_para_a_pessoa() -> None:
+    reprovada = replace(CANDIDATURA, conferencia="reprovado", tem_docx=False, enviada=False)
+    s = replace(PRONTA, candidaturas=(replace(reprovada, reprovadas=1),))
+    assert comandos(s) == ["/apply gupy-1"]
+    passos = proximos_passos(replace(PRONTA, candidaturas=(replace(reprovada, reprovadas=2),)), NADA)
+    assert [(p.quem, p.comando) for p in passos] == [("voce", "python jf.py conferir gupy-1")]
+    assert "2 rodadas do redator" in passos[0].texto
+
+
+def test_perguntas_feitas_guarda_as_lacunas() -> None:
+    feitas = PerguntasFeitas(lacunas=frozenset({"nome do curso de aws"}))
+    volta = PerguntasFeitas.de_dict(yaml.safe_load(feitas.para_texto()))
+    assert volta.lacunas == feitas.lacunas
+    assert Pendencias(lacunas=("x",), requisitos=(Requisito("y", 1, True),)).total() == 2
