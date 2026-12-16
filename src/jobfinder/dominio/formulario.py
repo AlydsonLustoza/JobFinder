@@ -138,7 +138,10 @@ PERGUNTAS: tuple[Pergunta, ...] = (
     )),
     Pergunta(12, "Vagas para PcD", (
         Campo("pcd", "Você é pessoa com deficiência (PcD)?", "unica", SIM_NAO),
-    ), "Só serve para separar as vagas exclusivas para PcD. Se não quiser dizer, deixe em branco."),
+        Campo("vagas_afirmativas",
+              "Quer ver só vagas afirmativas (abertas a pessoas com deficiência)?", "unica", SIM_NAO),
+    ), "Só serve para separar as vagas exclusivas para PcD e, se você quiser, buscar só vagas abertas "
+       "a PcD. Se não quiser dizer, deixe em branco."),
 )  # fmt: skip
 
 FUSOS: dict[str, str] = {

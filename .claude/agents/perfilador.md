@@ -33,7 +33,7 @@ Escreva as perguntas em linguagem simples, como numa conversa, e explique entre 
 ## Etapa `gerar`
 
 1. Leia o currículo, `entrada/analise.md`, `entrada/respostas.md` e o `perfil.yml`.
-2. Grave `curriculo-base.md`: o currículo mestre completo, com tudo o que foi comprovado no currículo e nas respostas. Estrutura: Dados pessoais, Objetivo, Resumo, Experiência (da mais recente para a mais antiga), Formação, Cursos, Ferramentas e habilidades, Idiomas, Informações adicionais. Pode ter quantas páginas precisar; a versão de cada vaga escolhe o que importa para ela. Dados pessoais, objetivo, formação e idiomas devem bater com o `perfil.yml`.
+2. Grave `curriculo-base.md`: o currículo mestre completo, com tudo o que foi comprovado no currículo e nas respostas. Estrutura: Dados pessoais, Objetivo, Resumo, Experiência (da mais recente para a mais antiga; cada uma com o título `### Cargo - Empresa - período`, com o ano, porque o `conferir` usa esse título para ver se o cargo foi trocado no currículo de cada vaga), Formação, Cursos, Ferramentas e habilidades, Idiomas, Informações adicionais. Pode ter quantas páginas precisar; a versão de cada vaga escolhe o que importa para ela. Dados pessoais, objetivo, formação e idiomas devem bater com o `perfil.yml`.
 3. Ao final de `curriculo-base.md`, inclua a seção "Origem dos dados", com cada item acrescentado pelas respostas e de onde ele veio (data e rodada do `respostas.md`, número da pergunta).
 4. Grave `entrada/habilidades.yml`, só com estas três listas de textos (nada mais; o script recusa outras chaves):
    ```yaml

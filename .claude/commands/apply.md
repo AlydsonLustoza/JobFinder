@@ -3,7 +3,7 @@ description: Prepara a candidatura a vagas A ou B - currículo ajustado e mensag
 argument-hint: "[códigos das vagas ou \"ab\" (opcional)]"
 ---
 
-Execute o /apply do JobFinder seguindo as regras do `CLAUDE.md`. Script primeiro: a IA (redator) só escreve `curriculo.md` e `mensagem.md`; quem prepara, confere e gera o DOCX é o script. **Nada é enviado**: a pessoa revisa e envia sozinha.
+Execute o /apply do JobFinder seguindo as regras do `CLAUDE.md`. Script primeiro: a IA (redator) só escreve `corpo.md` (a parte do currículo que muda por vaga) e `mensagem.md`; quem prepara, monta o `curriculo.md` com as partes fixas (nome, contato, Formação, Idiomas), confere e gera o DOCX é o script. **Nada é enviado**: a pessoa revisa e envia sozinha.
 
 ## 0. Confirmar a pessoa
 
@@ -46,7 +46,7 @@ Junte os itens "Confirmar com a pessoa" de todas as candidaturas e faça **uma p
 
 - **Nunca invente a resposta.** Espere a pessoa responder.
 - Para cada resposta, rode na hora: `python jf.py confirmar "<dado exatamente como no conferencia.md>" sim|nao "<onde e quando, nas palavras da pessoa>" --vaga <código>`.
-- Depois das respostas, rode `python jf.py conferir <código>` de novo. Dado confirmado passa. Dado não confirmado: o `confirmar` já tira o dado dos itens curtos de lista do `curriculo.md` (ex.: "- SAP" ou "- Excel, Word, SAP"); se ele ainda aparecer numa frase ou na mensagem, a conferência reprova e aí, sim, chame o redator (rodada 2).
+- Depois das respostas, rode `python jf.py conferir <código>` de novo. Dado confirmado passa. Dado não confirmado: o `confirmar` já tira o dado dos itens curtos de lista do `corpo.md` (ex.: "- SAP" ou "- Excel, Word, SAP"); se ele ainda aparecer numa frase ou na mensagem, a conferência reprova e aí, sim, chame o redator (rodada 2).
 
 ## 6. Revisão de sentido (IA revisor, opcional)
 

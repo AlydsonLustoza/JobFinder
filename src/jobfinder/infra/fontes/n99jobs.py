@@ -2,7 +2,20 @@
 
 Cada vaga é um cartão <a class="opportunity-card"> com título (às vezes cortado com "..."),
 nível, modalidade, cidade/UF e empresa. Não traz descrição, contrato nem data de publicação.
-Páginas seguintes: &page=N.
+Páginas seguintes: &page=N. Não há endereço de dados (a busca em .json volta para a página inicial).
+
+Filtros do formulário (verificados em 2026-12-16), todos em search[...]:
+- acting_mode[]: remote, hybrid, presential;
+- state: código do site (um estado por busca; a lista mistura províncias argentinas com a mesma sigla,
+  por isso a tabela é pelo nome);
+- city[]: nome da cidade, sem diferença de acento ou maiúscula; vale com o estado;
+- opportunity_level_ids[]: o "nível" do cartão, um por vaga, que mistura senioridade (Júnior, Sênior),
+  tipo de contrato (Estágio, Freelancer) e tipo de cargo (Assistente, Auxiliar). Usado para tirar os
+  níveis que o perfil não aceita; os de tipo de cargo ficam sempre.
+- pcd=true: só vagas abertas a PcD; usado só quando a pessoa pede vagas afirmativas
+  (vagas_afirmativas no perfil), porque PcD pode se candidatar a qualquer vaga;
+- category_ids[] (área): não usado, a área não existe no perfil (no teste, a área "RH e
+  Administração" trouxe zero vagas).
 """
 
 import html
@@ -11,6 +24,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 from jobfinder.contratos import Navegador
 from jobfinder.dominio.erros import PaginaMudou
+from jobfinder.dominio.filtros import SEM_RECORTE, Recorte
 from jobfinder.dominio.texto import texto_de_html, uf
 from jobfinder.dominio.vaga import Vaga
 
@@ -47,12 +61,69 @@ def titulo_pelo_link(link: str) -> str:
     return re.sub(r"^\d+-", "", ultimo).replace("-", " ").strip().capitalize()
 
 
-def endereco(termo: str, modalidades: frozenset[str] = frozenset(), pagina: int = 1) -> str:
-    """Endereço da busca; cada modalidade vira um filtro search[acting_mode][] do site."""
-    filtros = "".join(
-        f"&search%5Bacting_mode%5D%5B%5D={_FILTRO[m]}" for m in sorted(modalidades) if m in _FILTRO
+ESTADO = {
+    "Acre": 2, "Alagoas": 3, "Amapá": 4, "Amazonas": 5, "Bahia": 6, "Ceará": 7, "Distrito Federal": 8,
+    "Espírito Santo": 9, "Goiás": 10, "Maranhão": 11, "Mato Grosso": 12, "Mato Grosso do Sul": 13,
+    "Minas Gerais": 14, "Pará": 15, "Paraíba": 16, "Paraná": 17, "Pernambuco": 18, "Piauí": 19,
+    "Rio de Janeiro": 20, "Rio Grande do Norte": 21, "Rio Grande do Sul": 22, "Rondônia": 23,
+    "Santa Catarina": 24, "Roraima": 25, "São Paulo": 26, "Sergipe": 27, "Tocantins": 28,
+}  # fmt: skip
+# Níveis do site (código: nome) e quando entram na busca. Tipo de cargo entra sempre.
+_TIPO_DE_CARGO = {
+    23: "Analista", 8: "Assistente", 9: "Atendente", 7: "Auxiliar", 16: "Consultor", 24: "Operador",
+    6: "Técnico", 20: "Tecnólogo", 25: "Todos os níveis",
+}  # fmt: skip
+# nível do site -> níveis do perfil que o aceitam
+_POR_NIVEL: dict[int, frozenset[str]] = {
+    10: frozenset({"junior", "sem_experiencia"}),  # Júnior
+    4: frozenset({"junior", "sem_experiencia"}),  # Trainee
+    11: frozenset({"pleno"}),  # Pleno
+    14: frozenset({"pleno", "senior"}),  # Especialista
+    21: frozenset({"pleno", "senior"}),  # Líder
+    22: frozenset({"pleno", "senior"}),  # Supervisor
+    12: frozenset({"senior"}),  # Sênior
+    13: frozenset({"senior"}),  # Coordenador
+    15: frozenset({"senior"}),  # Gerente
+    17: frozenset({"senior"}),  # Diretor
+    18: frozenset({"senior"}),  # C Level
+}
+# nível do site -> contratos ou níveis do perfil que o aceitam
+_POR_CONTRATO: dict[int, frozenset[str]] = {
+    1: frozenset({"aprendiz"}),  # Jovem Aprendiz
+    3: frozenset({"estagio"}),  # Estágio
+    5: frozenset({"autonomo", "PJ"}),  # Freelancer
+    19: frozenset({"autonomo", "PJ"}),  # Autônomo
+}
+_VOLUNTARIO = 2  # sem salário: nunca entra quando há filtro de nível
+
+
+def niveis_do_site(niveis: frozenset[str], regimes: frozenset[str]) -> list[int]:
+    """Códigos de nível para a busca, tirando os que o perfil não aceita. Vazio = sem filtro (o perfil
+    não diz nível nem contrato). Sem nível no perfil, não tira nenhuma senioridade; sem contrato, não
+    tira nenhum tipo de contrato."""
+    if not niveis and not regimes:
+        return []
+    codigos = set(_TIPO_DE_CARGO)
+    codigos |= {c for c, aceitos in _POR_NIVEL.items() if not niveis or aceitos & niveis}
+    codigos |= {c for c, aceitos in _POR_CONTRATO.items() if not regimes or aceitos & (regimes | niveis)}
+    return sorted(codigos - {_VOLUNTARIO})
+
+
+def endereco(termo: str, recorte: Recorte = SEM_RECORTE, pagina: int = 1) -> str:
+    """Endereço da busca com os filtros do site: modalidade, estado, cidades e nível."""
+    estado = ESTADO.get(recorte.estado)
+    filtros = [
+        *(f"acting_mode%5D%5B%5D={_FILTRO[m]}" for m in sorted(recorte.modalidades) if m in _FILTRO),
+        *([f"state%5D={estado}"] if estado else []),
+        *(f"city%5D%5B%5D={quote(c)}" for c in recorte.cidades if estado),
+        *(f"opportunity_level_ids%5D%5B%5D={n}" for n in niveis_do_site(recorte.niveis, recorte.regimes)),
+        *(["pcd%5D=true"] if recorte.so_pcd else []),
+    ]
+    return (
+        BUSCA.format(termo=quote(termo))
+        + "".join(f"&search%5B{f}" for f in filtros)
+        + (f"&page={pagina}" if pagina > 1 else "")
     )
-    return BUSCA.format(termo=quote(termo)) + filtros + (f"&page={pagina}" if pagina > 1 else "")
 
 
 def interpretar(pagina: str, pagina_busca: str) -> list[Vaga]:
@@ -87,13 +158,14 @@ def interpretar(pagina: str, pagina_busca: str) -> list[Vaga]:
 
 class Fonte99jobs:
     nome = NOME
+    filtra_estado = True
 
     def buscar(
         self,
         navegador: Navegador,
         termo: str,
-        modalidades: frozenset[str] = frozenset(),
+        recorte: Recorte = SEM_RECORTE,
         pagina: int = 1,
     ) -> list[Vaga]:
-        url = endereco(termo, modalidades, pagina)
+        url = endereco(termo, recorte, pagina)
         return interpretar(navegador.pegar(url), url)

@@ -245,3 +245,21 @@ class TestLinkColado:
         with pytest.raises(EntradaInvalida):
             filtro.colar_link(ArmazemEmMemoria(), leitor, "http://192.168.0.1/vaga", lambda: AGORA)
         assert leitor.abertas == []
+
+
+def test_vaga_republicada_fica_para_verificar() -> None:
+    def gupy(numero: int, data: str) -> Vaga:
+        return Vaga(
+            f"gupy:{numero}", "gupy", "Atendente", "Loja", f"https://loja.gupy.io/jobs/{numero}", "p",
+            cidade="Recife", estado="PE", modalidade="presencial", contrato="CLT", publicada_em=data,
+            descricao="Atendimento.",
+        )  # fmt: skip
+
+    armazem = ArmazemEmMemoria(brutos={"gupy": [gupy(1, "2026-12-10"), gupy(2, "2026-11-20")]})
+    r = filtro.filtrar(armazem, PERFIL, HOJE, lambda: AGORA)
+    [av] = r.avaliacoes
+    assert av.situacao == "verificar"
+    assert av.alertas == (
+        "vaga republicada: a mesma vaga já tinha sido anunciada em 2026-11-20; "
+        "pode ser vaga que nunca fecha, confira",
+    )

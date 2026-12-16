@@ -10,7 +10,14 @@ from urllib.parse import urlsplit
 
 from jobfinder.contratos import ArmazemDeVagas, LeitorDePagina
 from jobfinder.dominio.erros import BloqueioDoSite, EntradaInvalida, ErroDaFonte
-from jobfinder.dominio.filtros import DIAS_MAXIMOS, Avaliacao, avaliar, criterios_de, separar_repetidas
+from jobfinder.dominio.filtros import (
+    DIAS_MAXIMOS,
+    Avaliacao,
+    avaliar,
+    criterios_de,
+    republicadas,
+    separar_repetidas,
+)
 from jobfinder.dominio.lista_vagas import linhas_descartadas, montar_lista
 from jobfinder.dominio.municipios import SEM_MUNICIPIOS, Municipios
 from jobfinder.dominio.nota import (
@@ -128,9 +135,13 @@ def _avaliar_tudo(
     detalhes = armazem.ler_detalhes()
     vagas = [completar(v, detalhes[v.id]) if v.id in detalhes else v for v in armazem.todas_as_vagas()]
     unicas, repetidas = separar_repetidas(vagas)
-    avaliacoes, resultado = _aplicar_notas(
-        [avaliar(v, criterios, hoje) for v in unicas], armazem, perfil, saberes_de(perfil, respondidos)
-    )
+    de_novo = republicadas(repetidas)
+    avaliadas = [avaliar(v, criterios, hoje) for v in unicas]
+    avaliadas = [
+        replace(av, alertas=(*av.alertas, de_novo[av.vaga.id])) if av.vaga.id in de_novo else av
+        for av in avaliadas
+    ]
+    avaliacoes, resultado = _aplicar_notas(avaliadas, armazem, perfil, saberes_de(perfil, respondidos))
     return avaliacoes, repetidas, resultado
 
 

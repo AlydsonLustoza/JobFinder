@@ -4,8 +4,9 @@ from datetime import date, datetime
 from jobfinder.contratos import FonteDeVagas, Navegador
 from jobfinder.dominio.controle import EstadoFonte
 from jobfinder.dominio.erros import BloqueioDoSite, ErroDaFonte, PaginaMudou, ProibidoPeloRobots
+from jobfinder.dominio.filtros import SEM_RECORTE, Recorte
 from jobfinder.dominio.vaga import Vaga
-from jobfinder.servicos.busca import atualizar_lista, pagina_antiga, rodar_busca
+from jobfinder.servicos.busca import atualizar_lista, pagina_antiga, paginas_por_recorte, rodar_busca
 from tests.conftest import ArmazemEmMemoria, NavegadorFalso
 
 HOJE = date(2026, 12, 15)
@@ -17,16 +18,17 @@ class FonteFalsa:
     nome: str = "falsa"
     erros: dict[str, ErroDaFonte] = field(default_factory=dict)
     termos_buscados: list[str] = field(default_factory=list)
-    modalidades_pedidas: set[frozenset[str]] = field(default_factory=set)
+    pedidos: list[tuple[frozenset[str], str]] = field(default_factory=list)
+    filtra_estado: bool = True
 
     def buscar(
         self,
         navegador: Navegador,
         termo: str,
-        modalidades: frozenset[str] = frozenset(),
+        recorte: Recorte = SEM_RECORTE,
         pagina: int = 1,
     ) -> list[Vaga]:
-        self.modalidades_pedidas.add(modalidades)
+        self.pedidos.append((recorte.modalidades, recorte.estado))
         self.termos_buscados.append(termo)
         if termo in self.erros:
             raise self.erros[termo]
@@ -41,16 +43,29 @@ def rodar(fonte: FonteFalsa, armazem: ArmazemEmMemoria, termos: list[str]) -> st
     return r.descrever()
 
 
-def test_passa_as_modalidades_para_a_fonte() -> None:
-    fonte = FonteFalsa()
-    fontes: dict[str, FonteDeVagas] = {fonte.nome: fonte}
-    rodar_busca(
-        fontes, NavegadorFalso, ArmazemEmMemoria(), ["a"], hoje=HOJE, modalidades=frozenset({"remoto"})
-    )
-    assert fonte.modalidades_pedidas == {frozenset({"remoto"})}
+REMOTO = Recorte(frozenset({"remoto"}))
+NO_ESTADO = Recorte(frozenset({"hibrido", "presencial"}), "Pernambuco")
+
+
+def test_passa_os_recortes_para_a_fonte() -> None:
+    gupy, outra = FonteFalsa("gupy"), FonteFalsa("outra", filtra_estado=False)
+    fontes: dict[str, FonteDeVagas] = {"gupy": gupy, "outra": outra}
+    armazem = ArmazemEmMemoria()
+    rodar_busca(fontes, NavegadorFalso, armazem, ["a"], hoje=HOJE, recortes=(REMOTO, NO_ESTADO))
+    assert gupy.pedidos == [(frozenset({"remoto"}), ""), (frozenset({"hibrido", "presencial"}), "Pernambuco")]
+    assert outra.pedidos == [(frozenset(), "")]  # sem filtro de estado: uma busca só, sem filtro
+    assert [v.termos for v in armazem.brutos["gupy"]] == [["a"], ["a"]]  # sem termo repetido
     sem = FonteFalsa()
     rodar(sem, ArmazemEmMemoria(), ["a"])
-    assert sem.modalidades_pedidas == {frozenset()}
+    assert sem.pedidos == [(frozenset(), "")]
+
+
+def test_paginas_divididas_entre_os_recortes() -> None:
+    assert paginas_por_recorte(3, 1) == [3]
+    assert paginas_por_recorte(3, 2) == [2, 1]
+    assert paginas_por_recorte(5, 3) == [2, 2, 1]
+    assert paginas_por_recorte(3, 4) == [1, 1, 1, 1]  # pelo menos uma por recorte
+    assert paginas_por_recorte(3, 0) == []
 
 
 def test_junta_termos_e_tira_repetidas() -> None:
@@ -121,12 +136,13 @@ class FontePaginada:
     nome: str = "paginada"
     pedidos: list[int] = field(default_factory=list)
     datas: dict[int, str] = field(default_factory=dict)  # data de publicação das vagas de cada página
+    filtra_estado: bool = False
 
     def buscar(
         self,
         navegador: Navegador,
         termo: str,
-        modalidades: frozenset[str] = frozenset(),
+        recorte: Recorte = SEM_RECORTE,
         pagina: int = 1,
     ) -> list[Vaga]:
         self.pedidos.append(pagina)

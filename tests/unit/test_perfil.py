@@ -1,16 +1,14 @@
 from typing import Any
 
-import pytest
-
 from jobfinder.dominio.perfil import (
     cargos_desejados,
     linhas_do_resumo,
-    modalidades_da_busca,
     validar_perfil,
 )
 
 PERFIL_OK: dict[str, Any] = {
     "nome": "Ana Lima",
+    "contato": {"email": "ana@exemplo.com", "telefone": "(81) 90000-0000"},
     "localizacao": {"cidade": "Recife", "estado": "PE"},
     "escolaridade": {"nivel": "medio"},
     "idiomas": [{"idioma": "Inglês", "nivel": "basico"}],
@@ -26,6 +24,23 @@ def test_perfil_completo_passa() -> None:
     assert v.ok
     assert v.erros == []
     assert v.avisos == []
+
+
+def test_vagas_afirmativas() -> None:
+    assert validar_perfil(PERFIL_OK | {"pcd": True, "vagas_afirmativas": True}).avisos == []
+    sem_pcd = validar_perfil(PERFIL_OK | {"vagas_afirmativas": True})
+    assert sem_pcd.avisos == ["Pediu só vagas afirmativas (para PcD), mas não respondeu que é PcD: confira."]
+    assert "Vagas: só as abertas a PcD (vagas afirmativas)" in linhas_do_resumo(
+        PERFIL_OK | {"vagas_afirmativas": True}
+    )
+    assert not any("afirmativas" in linha for linha in linhas_do_resumo(PERFIL_OK))
+
+
+def test_contato_faltando_e_aviso() -> None:
+    v = validar_perfil(PERFIL_OK | {"contato": {"email": "ana@exemplo.com"}})
+    assert v.ok and v.avisos == ["Falta telefone em contato: o currículo não pode ser montado sem eles."]
+    sem = validar_perfil({k: x for k, x in PERFIL_OK.items() if k != "contato"})
+    assert "Falta e-mail e telefone em contato" in sem.avisos[0]
 
 
 def test_valores_desconhecidos_dao_erro() -> None:
@@ -91,19 +106,3 @@ def test_resumo_de_perfil_vazio() -> None:
     assert "Salário mínimo: (não informado)" in texto
     assert "Idiomas além do português: nenhum" in texto
     assert "Cidades para híbrido/presencial: Recife" in texto
-
-
-@pytest.mark.parametrize(
-    ("aceitas", "esperado"),
-    [
-        (["remoto"], {"remoto"}),
-        (["remoto", "hibrido"], {"remoto", "hibrido"}),
-        (["presencial", "hibrido", "remoto"], set()),  # aceita todas: sem filtro
-        ([], set()),
-        (["remoto", "outra"], {"remoto"}),
-        ("remoto", set()),  # formato errado: sem filtro
-    ],
-)
-def test_modalidades_da_busca(aceitas: object, esperado: set[str]) -> None:
-    assert modalidades_da_busca({"preferencias": {"modalidades_aceitas": aceitas}}) == esperado
-    assert modalidades_da_busca({}) == frozenset()

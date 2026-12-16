@@ -13,10 +13,19 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from jobfinder.dominio.municipios import SEM_MUNICIPIOS, Municipios, local_no_titulo, municipios_no_titulo
-from jobfinder.dominio.perfil import MODALIDADES, REGIMES
-from jobfinder.dominio.texto import ESTADOS, formatar_reais, lista_de_textos, normalizar, tem_frase, uf
+from jobfinder.dominio.perfil import MODALIDADES, NIVEIS, REGIMES
+from jobfinder.dominio.texto import (
+    ESTADOS,
+    formatar_reais,
+    lista_de_textos,
+    nome_do_estado,
+    normalizar,
+    tem_frase,
+    uf,
+)
 from jobfinder.dominio.vaga import Vaga
 
 DIAS_MAXIMOS = 30
@@ -56,6 +65,21 @@ _EXCLUSIVA_PCD = re.compile(
 # A frase vai até o fim da sentença; o ponto do milhar ("1.800") não encerra a frase.
 _SALARIO = re.compile(r"(?:salario|remuneracao|bolsa)(?:[^.;\n]|\.(?=\d)){0,60}")
 _REAIS = re.compile(r"r\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?")
+# Valor por hora, dia, semana ou ano vira valor por mês (ideia do JobSpy, que guarda o intervalo do
+# salário). Mês de trabalho: 220 horas, 22 dias, 4,3 semanas. O período vem logo depois do valor.
+_PERIODO = re.compile(
+    r"\s*(?:brutos?|liquidos?|reais)?\s*(?:por |/ ?|ao |a )?"
+    r"(hora\b|h\b|dia\b|diaria|semana|semanal|ano\b|anual|mes\b|mensal)"
+)
+# Valor por dia ou por hora perto de um benefício ("vale-transporte de R$ 20 por dia") não é salário:
+# é ignorado (o filtro só descarta com certeza).
+_BENEFICIO_PERTO = re.compile(
+    r"\b(?:vales?|vt|vr|va|auxilio|ajuda|beneficios?|alimentacao|refeicao|transporte|combustivel)\b"
+)
+_POR_MES = {
+    "hora": 220.0, "h": 220.0, "dia": 22.0, "diaria": 22.0, "semana": 4.3, "semanal": 4.3,
+    "ano": 1 / 12, "anual": 1 / 12, "mes": 1.0, "mensal": 1.0,
+}  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +94,8 @@ class Criterios:
     salario_minimo: float | None
     municipios: Municipios = field(default_factory=dict)  # lista do IBGE, para achar a cidade no título
     pcd: bool | None = None  # a pessoa é PcD? None = não informou
+    niveis: frozenset[str] = frozenset()  # níveis aceitos (vazio = não informou)
+    vagas_afirmativas: bool = False  # a pessoa pediu só vagas abertas a PcD
 
 
 _COM_UF = re.compile(r"^(.*?)\s*(?:[-/,(]\s*)([a-z]{2})\)?$")
@@ -111,6 +137,8 @@ def criterios_de(perfil: Mapping[str, Any], municipios: Municipios = SEM_MUNICIP
         else None,
         municipios=municipios,
         pcd=pcd if isinstance(pcd := perfil.get("pcd"), bool) else None,
+        niveis=frozenset(n for n in lista_de_textos(pref.get("niveis")) if n in NIVEIS),
+        vagas_afirmativas=perfil.get("vagas_afirmativas") is True,
     )
 
 
@@ -135,8 +163,17 @@ def salario_informado(vaga: Vaga) -> float | None:
     """Maior valor em reais do campo de salário ou de uma frase "salário ... R$ X" da descrição."""
     trechos = [normalizar(vaga.salario)] if vaga.salario else []
     trechos += [m.group(0) for m in _SALARIO.finditer(normalizar(vaga.descricao))]
-    valores = [float(m.group(1).replace(".", "")) for t in trechos for m in _REAIS.finditer(t)]
-    valores = [v for v in valores if v >= 100]  # "R$ 30 de vale" não é salário
+    valores: list[float] = []
+    for trecho in trechos:
+        for m in _REAIS.finditer(trecho):
+            valor = float(m.group(1).replace(".", ""))
+            periodo = _PERIODO.match(trecho, m.end())
+            if periodo:  # "R$ 25 por hora" -> R$ 5.500 por mês
+                perto = trecho[max(0, m.start() - 25) : periodo.end() + 20]
+                if not _BENEFICIO_PERTO.search(perto):
+                    valores.append(round(valor * _POR_MES[periodo.group(1)], 2))
+            elif valor >= 100:  # "R$ 30 de vale" não é salário
+                valores.append(valor)
     return max(valores) if valores else None
 
 
@@ -292,6 +329,9 @@ class _Juiz:
                 )
         elif _achar(PCD, self.titulo):
             self.alertas.append("vaga afirmativa ou exclusiva para PcD (pessoa com deficiência): confira")
+        # a pessoa pediu só vagas afirmativas: sai a vaga que a fonte diz não ser aberta a PcD (Gupy)
+        if self.criterios.vagas_afirmativas and self.vaga.pcd is False:
+            self.descarte.append("vaga não aberta a PcD, e a pessoa pediu só vagas afirmativas")
 
     def salario(self) -> None:
         minimo, valor = self.criterios.salario_minimo, salario_informado(self.vaga)
@@ -315,8 +355,12 @@ class _Juiz:
 
     def empresa(self) -> None:
         nome = normalizar(self.vaga.empresa)
+        # a página da empresa na Gupy também denuncia (ex.: vagasconfidenciais.gupy.io; ideia do career-ops)
+        subdominio = (urlsplit(self.vaga.link).hostname or "").split(".")[0]
         if any(r in nome for r in _RAIZ_CONFIDENCIAL):
             self.descarte.append(f"empresa confidencial ('{self.vaga.empresa}')")
+        elif any(r in normalizar(subdominio) for r in _RAIZ_CONFIDENCIAL):
+            self.descarte.append(f"empresa confidencial (no endereço da vaga: {subdominio})")
         elif _achar(CONFIDENCIAL, normalizar(self.vaga.titulo)):
             self.descarte.append("vaga confidencial (no título)")
         elif not nome:
@@ -462,3 +506,106 @@ def separar_repetidas(vagas: Sequence[Vaga]) -> tuple[list[Vaga], list[tuple[Vag
             por_chave[chave] = vaga
     ordem = {id(v): i for i, v in enumerate(vagas)}
     return sorted(ficam, key=lambda v: ordem[id(v)]), repetidas
+
+
+DIAS_PARA_REPUBLICADA = 14
+_SEM_DATA = date.min
+
+
+def _data(texto: str) -> date:
+    """Data ISO, ou _SEM_DATA se o texto não for uma data."""
+    try:
+        return date.fromisoformat(texto)
+    except ValueError:
+        return _SEM_DATA
+
+
+def republicadas(repetidas: Iterable[tuple[Vaga, Vaga]]) -> dict[str, str]:
+    """{id da vaga que ficou: alerta} para a vaga anunciada de novo na mesma fonte (outro código, mesmo
+    cargo, empresa e cidade) com 14 dias ou mais de diferença. Pode ser vaga que nunca fecha (ideia do
+    career-ops): vira alerta, nunca descarte."""
+    datas: dict[str, set[str]] = {}
+    for repetida, dona in repetidas:
+        if repetida.fonte == dona.fonte and repetida.id != dona.id and repetida.publicada_em:
+            datas.setdefault(dona.id, {dona.publicada_em} - {""}).add(repetida.publicada_em)
+    alertas: dict[str, str] = {}
+    for id_, todas in datas.items():
+        validas = sorted(d for d in todas if _data(d) != _SEM_DATA)
+        if len(validas) < 2:
+            continue
+        primeira, ultima = validas[0], validas[-1]
+        if (_data(ultima) - _data(primeira)).days >= DIAS_PARA_REPUBLICADA:
+            alertas[id_] = (
+                f"vaga republicada: a mesma vaga já tinha sido anunciada em {primeira}; "
+                "pode ser vaga que nunca fecha, confira"
+            )
+    return alertas
+
+
+# ---- recortes da busca (filtros do próprio site) ------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Recorte:
+    """Uma busca no site, com os filtros que o próprio site aplica. Vazio = sem esse filtro.
+
+    ``estado``: por extenso ('' = Brasil todo); ``cidades``: nomes normalizados das cidades aceitas
+    nesse estado; ``niveis`` e ``regimes``: os do perfil (o site tira os níveis que a pessoa não aceita);
+    ``so_pcd``: só vagas abertas a PcD (a pessoa pediu vagas afirmativas). Cada site usa os filtros que
+    tem (ver ``infra/fontes``)."""
+
+    modalidades: frozenset[str] = frozenset()
+    estado: str = ""
+    cidades: tuple[str, ...] = ()
+    niveis: frozenset[str] = frozenset()
+    regimes: frozenset[str] = frozenset()
+    so_pcd: bool = False
+
+
+SEM_RECORTE = Recorte()  # busca sem filtro nenhum
+
+
+def _so_filtro(modalidades: frozenset[str]) -> frozenset[str]:
+    return frozenset() if modalidades >= frozenset(MODALIDADES) else modalidades
+
+
+def recortes_da_busca(criterios: Criterios) -> tuple[Recorte, ...]:
+    """Remoto no Brasil todo; híbrido e presencial só nos estados das cidades aceitas (a Gupy filtra por
+    estado; ideia do career-ops). Se alguma cidade aceita não tem estado conhecido, ou não há cidades,
+    fica a busca de sempre, sem estado."""
+    aceitas = criterios.modalidades or frozenset(MODALIDADES)
+    no_local = aceitas - {"remoto"}
+
+    def recorte(modalidades: frozenset[str], estado: str = "", cidades: tuple[str, ...] = ()) -> Recorte:
+        return Recorte(
+            modalidades, estado, cidades, criterios.niveis, criterios.regimes, criterios.vagas_afirmativas
+        )
+
+    ufs = sorted({u for _, u in criterios.cidades})
+    if not no_local or not ufs or "" in ufs:
+        return (recorte(_so_filtro(aceitas)),)
+    recortes = [recorte(frozenset({"remoto"}))] if "remoto" in aceitas else []
+    return (
+        *recortes,
+        *(
+            recorte(
+                frozenset(no_local),
+                nome_do_estado(u),
+                tuple(sorted(c for c, uf_da_cidade in criterios.cidades if uf_da_cidade == u)),
+            )
+            for u in ufs
+        ),
+    )
+
+
+def juntar_recortes(recortes: Sequence[Recorte]) -> Recorte:
+    """Um recorte só, sem estado nem cidades, para o site que não filtra por lugar."""
+    if not recortes:
+        return Recorte()
+    modalidades = (
+        frozenset()
+        if any(not r.modalidades for r in recortes)
+        else _so_filtro(frozenset().union(*(r.modalidades for r in recortes)))
+    )
+    primeiro = recortes[0]
+    return Recorte(modalidades, niveis=primeiro.niveis, regimes=primeiro.regimes, so_pcd=primeiro.so_pcd)

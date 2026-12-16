@@ -59,8 +59,8 @@ A IA devolve **dados simples** (sim/não, listas, classificações); o script fa
 [3b] Requisitos incertos → uma pergunta por requisito → jf.py responder → jf.py nota
 [4] Pessoa escolhe as vagas (ou "todas A e B")
 [5] jf.py preparar <vaga>     (script) pasta da candidatura, vaga.md e vaga.json
-    /apply → redator          (IA) curriculo.md e mensagem.md
-    jf.py conferir <vaga>     (script) trava contra invenção e checagens fixas
+    /apply → redator          (IA) corpo.md (só o que muda por vaga) e mensagem.md
+    jf.py conferir <vaga>     (script) monta curriculo.md (partes fixas + corpo.md), trava contra invenção e checagens fixas
     jf.py confirmar           (script) resposta da pessoa sobre dado sem origem
     revisor                   (IA, opcional) só o que o script não pega
     jf.py docx <vaga>         (script) curriculo.docx
@@ -92,7 +92,7 @@ A IA devolve **dados simples** (sim/não, listas, classificações); o script fa
 9. Computador e internet próprios (só se aceitar remoto).
 10. Palavras que eliminam a vaga (ex.: "comissão", "meta agressiva").
 11. Link do LinkedIn, se tiver.
-12. É pessoa com deficiência (PcD)? (campo `pcd`: sim, não ou sem resposta)
+12. É pessoa com deficiência (PcD)? (campo `pcd`: sim, não ou sem resposta) Quer ver só vagas afirmativas, abertas a PcD? (campo `vagas_afirmativas`, desde 2026-12-16)
 
 O formulário é um Markdown que a pessoa preenche em qualquer editor: marca opções com X (`- [X] CLT (carteira assinada)`) e escreve respostas curtas depois dos dois-pontos. As perguntas ficam em `src/jobfinder/dominio/formulario.py`. O script aceita variações comuns ("[x]", "R$ 1.800,00", estado por extenso), mostra todos os problemas de uma vez e não grava nada se houver erro. O que o currículo e o perfil anterior já dizem vem preenchido. Se a pessoa preferir, o agente pergunta no chat e copia as respostas com as palavras dela.
 
@@ -122,7 +122,7 @@ JobFinder/
 
 ## 6. Fontes de vagas
 
-Nenhuma plataforma tem API pública de vagas para candidatos (verificado em 2026-12-15; as APIs da Gupy, Catho e Indeed são para empresas clientes).
+Nenhuma plataforma tem API pública de vagas para candidatos (verificado em 2026-12-15; as APIs da Gupy, Catho e Indeed são para empresas clientes). A busca pública da Gupy, porém, lê as vagas de um endereço de dados sem login, usado pelo robô desde 2026-12-16 (abaixo).
 
 **Regra do usuário (2026-12-15):** robô só onde os termos de uso não proíbem robôs, scraping ou acesso automatizado **e** o robots.txt não bloqueia a busca. Uso pessoal, não comercial; a lista nunca é publicada.
 
@@ -134,22 +134,30 @@ Nenhuma plataforma tem API pública de vagas para candidatos (verificado em 2026
 | Indeed | **proíbem scraping e bots** (01/04/2026) | libera parte | não: só link colado |
 | Vagas.com | proíbem reproduzir conteúdo (01/07/2026) | **bloqueia a busca** | não: só link colado |
 | Catho | não lidos (recusa acesso automático) | **bloqueia a busca** | não: só link colado |
+| Glassdoor | não lidos: a página dos termos recusa acesso automático (403, 2026-12-16) | libera só a 1ª página da busca (`/Vaga/`); bloqueia as páginas seguintes e o endereço de dados `/graph`, que o JobSpy usa | não: só link colado. A busca responde 403 (bloqueio) ao robô do JobFinder (teste de 2026-12-16, um pedido à 1ª página). Pedido do usuário em 2026-12-16; para rever, a pessoa lê os termos no navegador e cola as cláusulas sobre robôs |
 | Portais de empresas | caso a caso | caso a caso | só depois de verificar e registrar aqui |
 
 O "copiar ou duplicar" da Gupy e da 99jobs não impede o robô (decisão do usuário: uso pessoal, não comercial, lista não publicada).
 
 **Limites de todo robô**
 - Uma vez por dia por pessoa (**desligado temporariamente**, seção 0).
-- Uma busca por cargo desejado, até `paginas_por_cargo` páginas (padrão 3, máximo 5), parando antes se a página vem vazia, menor que a primeira ou sem vaga nova; pausa de 5 s entre páginas.
+- Uma busca por cargo desejado (na Gupy, dividida por estado: abaixo), até `paginas_por_cargo` páginas por cargo (padrão 3, máximo 5; na Gupy divididas entre as buscas do cargo, pelo menos uma para cada), parando antes se a página vem vazia, menor que a primeira ou sem vaga nova; pausa de 5 s entre páginas.
 - Se a pessoa não aceita todas as modalidades, usa o filtro do próprio site (Gupy: `workplaceTypes[]`; 99jobs: `search[acting_mode][]`). Juntar cargo e "home office" no termo foi testado e abandonado: a Gupy exige todas as palavras no título.
-- Só páginas públicas: nunca login nem endereços internos (ex.: `private-api` da Gupy).
+- **Gupy por estado** (2026-12-16, ideia do career-ops): a página pública de busca aceita `state=<estado por extenso>` (verificado com Pernambuco e São Paulo: só vêm vagas do estado). Quem aceita híbrido ou presencial e tem cidades aceitas com estado conhecido recebe, por termo, uma busca remota no Brasil todo e uma busca híbrida/presencial em cada estado das cidades aceitas. Isso corrige o problema do teste real (vagas presenciais de outros estados ocupando as páginas). As `paginas_por_cargo` páginas do cargo são divididas entre essas buscas (com 3 páginas e um estado: 2 da remota e 1 do estado), e cada busca lê pelo menos uma: só com mais estados do que páginas o total do cargo passa do limite (ex.: remota + 3 estados com 3 páginas = 4 páginas). A 99jobs faz o mesmo, e ainda filtra as cidades (abaixo). Sem cidades aceitas, ou com cidade sem estado, fica a busca de antes.
+- Só páginas públicas: nunca login nem endereços internos (ex.: `private-api` da Gupy). Exceção (decisão do usuário, 2026-12-16): o endereço de dados que a busca pública da Gupy usa, sem login e liberado pelo robots.txt.
 - Para na hora em 403/429, captcha ou pedido de login, sem tentar de novo no mesmo dia. Captcha só conta no texto visível (a 99jobs carrega o reCAPTCHA em toda página).
 - Relê o robots.txt antes de cada rodada; se a busca for bloqueada, a fonte é desligada e o usuário avisado.
 - Guarda só o necessário para avaliar a vaga, por 60 dias desde a última coleta.
 
-**Gupy:** `portal.gupy.io/job-search/term=<termo>` traz as vagas em dados (`__NEXT_DATA__` → `initialJobList`), 12 por página, com descrição, contrato, modalidade e datas.
+**Gupy** (desde 2026-12-16, decisão do usuário; ideia do career-ops): `portal.gupy.io/api/job-search/jobs?jobName=<termo>&limit=100&offset=<início>`, o endereço de dados que a página de busca do portal usa. Traz 100 vagas por pedido (a página traz 12), com os mesmos campos (descrição, contrato, modalidade, datas, PcD), as mais novas primeiro. Filtros: `workplaceType` (modalidades separadas por vírgula) e `state` (estado por extenso). Teste real (2026-12-16, "assistente administrativo", sem filtro, 3 pedidos): 300 vagas, todas dos últimos 16 dias; pela página seriam 36. Mais vagas por cargo também quer dizer mais vagas para o leitor-vagas (IA) ler depois do filtro: se ficar caro, baixe `paginas_por_cargo`. Se o endereço mudar (o career-ops registra que um endereço anterior parou em outubro de 2026), a página `portal.gupy.io/job-search/term=<termo>` (`__NEXT_DATA__`, mesmos filtros como `workplaceTypes[]` e `state`) serve de volta.
 
-**99jobs:** `www.99jobs.com/opportunities/filtered_search?search[term]=<termo>` traz cartões sem descrição, contrato nem data. A descrição é lida na página da vaga (dados `JobPosting`) só para as vagas novas que passam nos filtros sem texto, até 20 por rodada. Vagas em subdomínios de empresas usam endereços internos: ficam como "verificar".
+**Projetos parecidos** (verificado em 2026-12-16): career-ops (MIT) e JobSpy (MIT) serviram de ideia, sem copiar código. Do JobSpy, os robôs do Indeed, LinkedIn e Glassdoor não foram usados: Indeed e Glassdoor são só link colado (tabela acima), e o robô do Glassdoor no JobSpy usa o `/graph`, bloqueado pelo robots.txt.
+
+**99jobs:** `www.99jobs.com/opportunities/filtered_search?search[term]=<termo>` traz cartões sem descrição, contrato nem data. A descrição é lida na página da vaga (dados `JobPosting`) só para as vagas novas que passam nos filtros sem texto, até 20 por rodada. Vagas em subdomínios de empresas usam endereços internos: ficam como "verificar". **Filtros do site** (todos os do formulário verificados em 2026-12-16; não há endereço de dados: a busca em `.json` volta para a página inicial):
+- `search[acting_mode][]` (modalidade) e `search[state]` (estado, pelo código do site: tabela fixa pelo nome, porque a lista mistura províncias argentinas com a mesma sigla) e `search[city][]` (nomes das cidades aceitas, sem diferença de acento; só junto com o estado). A busca híbrida/presencial de cada estado leva as cidades aceitas dele, como na Gupy (que filtra só o estado).
+- `search[opportunity_level_ids][]` (nível): cada vaga tem um nível só, que mistura senioridade, contrato e tipo de cargo. A busca tira o que o perfil não aceita: senioridades fora de `niveis` (Júnior e Trainee para júnior ou primeiro emprego; Pleno; Especialista, Líder e Supervisor para pleno ou sênior; Sênior e gestão só para sênior), Estágio, Jovem Aprendiz, Freelancer e Autônomo fora dos contratos aceitos, e Voluntário sempre. Tipos de cargo (Assistente, Auxiliar, Atendente, Analista, Operador, Técnico, Tecnólogo, Consultor, "Todos os níveis") entram sempre. Perfil sem nível nem contrato: sem filtro de nível. Nível novo que o site criar fica de fora até entrar na tabela.
+- `search[pcd]=true` (só vagas abertas a PcD): usado só quando a pessoa pede vagas afirmativas (`vagas_afirmativas: true`, decisão do usuário em 2026-12-16), porque PcD pode se candidatar a qualquer vaga. A Gupy não tem esse filtro na busca (testado: `disabilities=true` é ignorado), mas cada vaga diz se é aberta a PcD: o filtro do script descarta as que dizem que não.
+- `search[category_ids][]` (área) não é usado: a área não existe no perfil (no teste, "RH e Administração" trouxe zero vagas para "assistente"). O filtro de empresa também não (não é preferência do perfil).
 
 **Link colado (`jf.py link`):** em qualquer site cujo robots.txt deixe, inclusive InfoJobs e Indeed; uma página só, a pedido da pessoa. Recusa IP, `localhost` e rede interna. Sem dados organizados, guarda o texto da página e tira cargo e empresa do título. Alertas por e-mail não serão feitos.
 
@@ -169,7 +177,7 @@ Reescrito a cada rodada. Nota, Status e Observações escritos à mão são pres
 |---|---|---|---|
 | perfilador | lê currículo, perfil e respostas; aponta lacunas; grava `curriculo-base.md` e `entrada/habilidades.yml`; nunca o `perfil.yml` | Read, Write, Glob | o mais capaz |
 | leitor-vagas | só candidatas: requisitos (tem / não tem / incerto, nome padronizado, obrigatório ou desejável, `comportamento` para soft skill), cargo (0 a 30), empresa identificada, exigências do texto, golpe sutil | Read, Write | Sonnet |
-| redator | `curriculo.md` e `mensagem.md` de UMA vaga; rodada 2 corrige o que `conferencia.md` e `revisao.md` apontam | Read, Write | Opus |
+| redator | `corpo.md` (Objetivo, Resumo, Experiência, Cursos, Ferramentas) e `mensagem.md` de UMA vaga; rodada 2 corrige o que `conferencia.md` e `revisao.md` apontam | Read, Write | Opus |
 | revisor (opcional, só se a pessoa pedir) | exagero, mudança de sentido, tom | Read | Sonnet |
 
 Cada agente recebe a pasta da pessoa, tem uma função só e grava em arquivo próprio. Arquivos compartilhados (`vagas.csv`, `acompanhamento.md`) só são escritos por script ou pelo agente principal.
@@ -191,9 +199,13 @@ Cada agente recebe a pasta da pessoa, tem uma função só e grava em arquivo pr
 - Soft skill pedida pela vaga vale como origem, sem exemplo inventado.
 - **Limites conhecidos:** a trava confere se o dado existe nas origens, não o contexto (um ano certo no lugar errado passa); palavras comuns em minúsculas também passam. Isso fica para o revisor e a conferência manual.
 
-**Reprovam o texto:** algo que a pessoa disse não ter; mensagem sem a empresa ou sem o cargo; falta da palavra-chave principal; erro de ortografia, gramática ou pontuação do LanguageTool. Sugestão de estilo só avisa.
+**Reprovam o texto:** algo que a pessoa disse não ter; mensagem sem a empresa ou sem o cargo; falta da palavra-chave principal; erro de ortografia, gramática ou pontuação do LanguageTool; título de experiência com cargo ou empresa diferente do currículo base. Sugestão de estilo só avisa.
+
+**Cargo trocado** (2026-12-16, ideia do `cv-title-check` do career-ops): cada título `### Cargo - Empresa - período` da Experiência é comparado com o título do currículo base que tem o mesmo ano (o de mais palavras iguais). Palavra nova no cargo ou na empresa reprova ("Auxiliar" virou "Analista"); mudar o período, os meses ou a ordem não reprova. Pega o que a trava contra invenção deixa passar quando a palavra existe em outro ponto do currículo base. Sem ano no título, não compara.
 
 **Palavra-chave principal:** o primeiro requisito obrigatório que a pessoa tem (ou o primeiro desejável), citado com o nível real da pessoa.
+
+**Partes fixas pelo script** (2026-12-16): o redator escreve só o `corpo.md`. O `conferir` e o `docx` montam o `curriculo.md` com nome e contato do `perfil.yml` (e-mail e telefone obrigatórios: sem eles o currículo não é montado e o `validar` avisa), Formação e Idiomas copiadas do `curriculo-base.md` (ou, se faltarem lá, do `perfil.yml`) e o aviso de pessoa fictícia; o que o redator puser nessas partes é descartado. Ordem fixa (decisão do usuário, 2026-12-16): Objetivo, Resumo, Experiência, Formação, Cursos, Idiomas, Informações adicionais, outras e, por último, Ferramentas e habilidades (soft skills e o que a pessoa afirma saber fazer, sem precisar de comprovação). Candidaturas antigas, sem `corpo.md`, usam o `curriculo.md` inteiro.
 
 **Correções sem IA** (2026-12-16, para evitar a rodada 2 do redator): o `conferir` corrige sozinho erro de ortografia de uma palavra com uma só sugestão que muda apenas acento ou maiúscula ("experiencia" → "experiência") e avisa no `conferencia.md`; o `confirmar ... nao --vaga` tira o dado dos itens curtos de lista do currículo ("- SAP", "- Excel, Word, SAP"; com nível, só o nível negado e os acima). Frases e a mensagem ficam para o redator.
 
@@ -211,13 +223,15 @@ Valem só quando a informação é certa; requisito que não se sabe se a pessoa
 |---|---|
 | estiver encerrada ou com mais de 30 dias | script |
 | tiver palavra de `palavras_eliminatorias` ou cargo de `cargos_descartados` | script |
-| tiver salário informado abaixo de `salario_minimo` (bolsa-auxílio conta como salário) | script |
+| tiver salário informado abaixo de `salario_minimo` (bolsa-auxílio conta como salário; valor por hora, dia, semana ou ano vira valor por mês: 220 horas, 22 dias, 4,3 semanas, ano ÷ 12; ideia do JobSpy, 2026-12-16) | script |
 | tiver contrato ou modalidade fora do aceito, em campo próprio | script |
 | for híbrida/presencial fora de `cidades_aceitas`; cidade comparada com a UF (sem sigla, vale o estado da pessoa) | script |
 | tiver só o município no título ("- Marabá", "\| Campos do Jordão - SP"), conferido na lista do IBGE | script: vale como a cidade do campo. Bairro ou nome em vários estados sem UF: "verificar" |
 | for "remota" mas pedir presença (ida ou suporte presencial, carro próprio, técnico de campo, visitas, viagens) | script: conta como híbrida; sai para quem só aceita remoto, alerta para quem aceita híbrido (2026-12-16) |
 | for exclusiva para PcD | script: descarta para quem respondeu que não é PcD; sem resposta, alerta. Vaga afirmativa (aceita PcD) só alerta (2026-12-16) |
-| for de empresa confidencial ou sigilosa, ou com "confidencial" no título | script (2026-12-15) |
+| não for aberta a PcD, e a pessoa pediu só vagas afirmativas (`vagas_afirmativas`) | script, pelo campo da fonte (Gupy); na 99jobs, a própria busca já filtra. Sem a informação, a vaga fica (2026-12-16) |
+| for de empresa confidencial ou sigilosa, ou com "confidencial" no título ou no endereço da vaga (ex.: `vagasconfidenciais.gupy.io`) | script (2026-12-15; endereço desde 2026-12-16, ideia do career-ops) |
+| for republicada: a mesma vaga (cargo, empresa e cidade) com outro código na mesma fonte, 14 dias ou mais depois da primeira | script **não descarta**: "verificar" (pode ser vaga que nunca fecha; ideia do career-ops, 2026-12-16) |
 | cobrar taxa, curso pago ou investimento; prometer ganhos fáceis | script |
 | pedir dado bancário, só WhatsApp, kit, banco de talentos, trainee; sem cidade, sem descrição ou sem empresa | script **não descarta**: "verificar" com o motivo em Alertas |
 | tiver modalidade ou cidade do campo diferente da escrita no texto | script **não descarta**: "verificar"; se a vaga pode ser remota e a pessoa aceita remoto, a cidade não descarta |

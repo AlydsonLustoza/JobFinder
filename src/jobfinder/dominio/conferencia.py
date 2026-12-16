@@ -1,7 +1,8 @@
 """Checagens fixas do currículo e da mensagem de uma candidatura (seção 8.2 do plano) e o conferencia.md.
 
 Reprovam o texto: algo que a pessoa disse não ter; mensagem sem a empresa ou sem o
-cargo; falta a palavra-chave principal da vaga (que a pessoa tem); erro de português.
+cargo; falta a palavra-chave principal da vaga (que a pessoa tem); erro de português;
+cargo ou empresa de uma experiência diferente do currículo base.
 Dado sem origem não reprova nem é tratado como mentira: vira pergunta ("confirmar").
 """
 
@@ -12,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from jobfinder.dominio.candidatura import DadosDaCandidatura, empresa_tem_nome
+from jobfinder.dominio.curriculo_fixo import titulos_trocados
 from jobfinder.dominio.curriculo_md import ler_markdown
 from jobfinder.dominio.origem import Achado, Origens, Vocabulario, conferir_origem
 from jobfinder.dominio.texto import normalizar, sem_acento, separar_nivel, tem_frase
@@ -55,6 +57,7 @@ class Conferencia:
     portugues_erro: str = ""  # vazio = o corretor rodou
     assinatura: str = ""
     corrigidos: tuple[str, ...] = ()  # acentos corrigidos pelo script ("experiencia -> experiência")
+    titulos_trocados: tuple[tuple[str, str], ...] = ()  # (no currículo, no currículo base)
 
     def do_tipo(self, tipo: str) -> list[Achado]:
         return [a for a in self.achados if a.tipo == tipo]
@@ -76,6 +79,11 @@ class Conferencia:
                 f'falta a palavra-chave principal da vaga no currículo: "{self.dados.palavra_principal}" '
                 "(a pessoa tem; cite com estas palavras, com o nível real da pessoa)"
             )
+        motivos += [
+            f'a experiência "{atual}" não bate com o currículo base ("{base}"): copie o título '
+            "(cargo, empresa e período) como está no currículo base"
+            for atual, base in self.titulos_trocados
+        ]
         motivos += [f"português {_problema(p)}" for p in self.portugues]
         return motivos
 
@@ -207,6 +215,7 @@ def conferir_textos(
     *,
     portugues: Sequence[ProblemaPortugues] | None,
     portugues_erro: str = "",
+    curriculo_base: str = "",
 ) -> Conferencia:
     """Todas as checagens fixas. ``portugues`` = o que o corretor achou (None se não rodou)."""
     v = dados.vaga
@@ -245,6 +254,7 @@ def conferir_textos(
         sugestoes=[p for p in relevantes if p.categoria not in CATEGORIAS_DE_ERRO],
         portugues_erro=portugues_erro,
         assinatura=assinatura(curriculo, mensagem),
+        titulos_trocados=tuple(titulos_trocados(curriculo, curriculo_base)),
     )
 
 

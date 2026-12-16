@@ -6,9 +6,13 @@ import pytest
 from jobfinder.dominio.erros import EntradaInvalida
 from jobfinder.dominio.filtros import (
     Avaliacao,
+    Recorte,
     avaliar,
     cidades_no_texto,
     criterios_de,
+    juntar_recortes,
+    recortes_da_busca,
+    republicadas,
     salario_informado,
     separar_repetidas,
 )
@@ -76,6 +80,10 @@ def test_vaga_boa_passa() -> None:
         ({"empresa": "vagasconfidenciaise"}, "empresa confidencial ('vagasconfidenciaise')"),
         ({"titulo": "Atendente | Vagas Confidenciais"}, "vaga confidencial (no título)"),
         ({"titulo": "Atendente - Vaga Confidencial"}, "vaga confidencial (no título)"),
+        (
+            {"link": "https://vagasconfidenciais.gupy.io/jobs/1"},
+            "empresa confidencial (no endereço da vaga: vagasconfidenciais)",
+        ),
         (
             {"cidade": "São Paulo", "estado": "SP"},
             "vaga presencial em São Paulo-SP, fora das cidades aceitas",
@@ -229,10 +237,105 @@ def test_criterios_ignoram_valores_estranhos() -> None:
         ("Salário compatível com o mercado. Vale de R$ 30,00", None),
         ("Salário R$ 50", None),
         ("Sem valores", None),
+        # por hora, dia, semana ou ano vira por mês (220 h, 22 dias, 4,3 semanas)
+        ("Salário: R$ 25,00 por hora", 5500.0),
+        ("Remuneração R$ 12/h", 2640.0),
+        ("Salário de R$ 150,00 por dia", 3300.0),
+        ("Remuneração: R$ 90 a diária", 1980.0),
+        ("Salário R$ 500 semanal", 2150.0),
+        ("Salário anual de R$ 36.000,00 por ano", 3000.0),
+        ("Salário: R$ 2.000 por mês", 2000.0),
+        ("Salário: R$ 1.900 + R$ 30 por dia de vale", 1900.0),
+        # benefício por dia não é salário, e "horário" não é "hora"
+        ("Salário compatível + vale-transporte de R$ 20 por dia", None),
+        ("Bolsa-auxílio + R$ 25 por dia de VT", None),
+        ("Salário: R$ 1.500 horário comercial", 1500.0),
     ],
 )
 def test_salario_informado(descricao: str, esperado: float | None) -> None:
     assert salario_informado(replace(BOA, descricao=descricao)) == esperado
+
+
+def test_republicada_na_mesma_fonte_vira_alerta() -> None:
+    antiga = replace(BOA, id="gupy:0", link="https://loja.gupy.io/jobs/0", publicada_em="2026-11-20")
+    perto = replace(BOA, id="gupy:2", link="https://loja.gupy.io/jobs/2", publicada_em="2026-12-05")
+    na_99jobs = replace(
+        BOA, id="99jobs:9", fonte="99jobs", link="https://99jobs.com/9", publicada_em="2026-10-01"
+    )
+    _, repetidas = separar_repetidas([BOA, antiga, na_99jobs])
+    assert republicadas(repetidas) == {
+        "gupy:1": "vaga republicada: a mesma vaga já tinha sido anunciada em 2026-11-20; "
+        "pode ser vaga que nunca fecha, confira"
+    }
+    _, repetidas = separar_repetidas([BOA, perto, replace(antiga, publicada_em="")])
+    assert republicadas(repetidas) == {}  # 5 dias de diferença (duas vagas iguais abertas) não conta
+    assert republicadas([(replace(antiga, publicada_em="ontem"), BOA)]) == {}
+
+
+def _recortes(modalidades: list[str], cidades: list[str], estado: str = "PE") -> tuple[Recorte, ...]:
+    perfil = {
+        "localizacao": {"estado": estado},
+        "preferencias": {"modalidades_aceitas": modalidades, "cidades_aceitas": cidades},
+    }
+    return recortes_da_busca(criterios_de(perfil))
+
+
+def test_recortes_da_busca() -> None:
+    remoto = Recorte(frozenset({"remoto"}))
+    assert _recortes(["remoto"], []) == (remoto,)
+    assert _recortes(["remoto", "presencial"], ["Recife"]) == (
+        remoto,
+        Recorte(frozenset({"presencial"}), "Pernambuco", ("recife",)),
+    )
+    cidades = ["Recife", "Natal - RN", "São Paulo-SP", "Jaboatão dos Guararapes"]
+    no_local = frozenset({"hibrido", "presencial"})
+    assert _recortes(["remoto", "hibrido", "presencial"], cidades) == (
+        remoto,
+        Recorte(no_local, "Pernambuco", ("jaboatao dos guararapes", "recife")),
+        Recorte(no_local, "Rio Grande do Norte", ("natal",)),
+        Recorte(no_local, "São Paulo", ("sao paulo",)),
+    )
+    assert _recortes(["presencial"], ["Recife"]) == (
+        Recorte(frozenset({"presencial"}), "Pernambuco", ("recife",)),
+    )
+    # sem cidades, ou cidade sem estado conhecido: a busca de sempre, sem estado
+    assert _recortes(["remoto", "presencial"], []) == (Recorte(frozenset({"remoto", "presencial"})),)
+    assert _recortes(["hibrido"], ["Recife"], estado="") == (Recorte(frozenset({"hibrido"})),)
+    assert _recortes([], []) == (Recorte(),)
+
+
+def test_recortes_levam_niveis_e_contratos() -> None:
+    perfil = {
+        "preferencias": {
+            "modalidades_aceitas": ["remoto"],
+            "niveis": ["junior", "x"],
+            "regimes_aceitos": ["CLT"],
+        }
+    }
+    [recorte] = recortes_da_busca(criterios_de(perfil))
+    assert (recorte.niveis, recorte.regimes) == (frozenset({"junior"}), frozenset({"CLT"}))
+    assert juntar_recortes([recorte]).niveis == frozenset({"junior"})
+
+
+def test_vagas_afirmativas() -> None:
+    afirmativas = criterios_de({**PERFIL, "pcd": True, "vagas_afirmativas": True})
+    assert avaliar(replace(BOA, pcd=False), afirmativas, HOJE).descarte == (
+        "vaga não aberta a PcD, e a pessoa pediu só vagas afirmativas",
+    )
+    assert avaliar(replace(BOA, pcd=True), afirmativas, HOJE).situacao == "candidata"
+    assert avaliar(replace(BOA, pcd=None), afirmativas, HOJE).situacao == "candidata"  # a fonte não diz
+    assert julgar(pcd=False).situacao == "candidata"  # sem o pedido, nada muda
+    assert all(r.so_pcd for r in recortes_da_busca(afirmativas))
+    assert juntar_recortes(recortes_da_busca(afirmativas)).so_pcd
+    assert not any(r.so_pcd for r in recortes_da_busca(CRITERIOS))
+
+
+def test_juntar_recortes() -> None:
+    assert juntar_recortes(_recortes(["remoto", "hibrido", "presencial"], ["Recife"])) == Recorte()
+    assert juntar_recortes(_recortes(["remoto", "hibrido"], ["Recife"])) == Recorte(
+        frozenset({"remoto", "hibrido"})
+    )
+    assert juntar_recortes(()) == Recorte()
 
 
 def test_repetidas_ficam_com_a_vaga_mais_completa() -> None:

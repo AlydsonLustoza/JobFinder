@@ -25,7 +25,7 @@ Prioridade: código claro e testado, depois seguro, e só então otimizar o que 
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict`, `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 470 testes, 98%).
+- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 497 testes, 98%).
 - Mensagens pela biblioteca `logging`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; stack trace só com `--debug`.
 - Ambiente isolado com `uv` (`.venv`), dependências fixadas em `uv.lock`.
 
@@ -70,13 +70,13 @@ python -m uv run pip-audit
 - **Trava contra invenção.** Todo dado do currículo gerado precisa de origem no currículo base ou nas respostas. Dado sem origem vira pergunta de confirmação: confirmado, vai para `respostas.md`; não confirmado, sai do texto.
 - **Nunca enviar** candidatura, e-mail ou mensagem: só rascunhos. O envio é sempre manual.
 - Nunca digitar senha de plataforma nem contornar login, captcha ou bloqueio. Se um site pedir login, parar e avisar.
-- **Robô só onde não é proibido** (decisão de 2026-12-15): só onde os termos de uso não proíbem robôs ou scraping **e** o robots.txt não bloqueia a busca (hoje Gupy e 99jobs). Uso pessoal, não comercial. Limites: uma vez por dia, até `paginas_por_cargo` páginas por termo (padrão 3, máximo 5), pausa de 5 s, sem login, sem endereços internos, reler o robots.txt a cada rodada, parar em 403/429/captcha. Nas outras plataformas (InfoJobs, Indeed, Vagas.com, Catho): só link colado (`jf.py link`), desde que o robots.txt deixe, nunca IP ou rede interna. Plataforma nova só recebe robô depois de verificar termos e robots.txt e registrar na seção 6 do plano. Alertas por e-mail não serão feitos.
+- **Robô só onde não é proibido** (decisão de 2026-12-15): só onde os termos de uso não proíbem robôs ou scraping **e** o robots.txt não bloqueia a busca (hoje Gupy e 99jobs). Uso pessoal, não comercial. Limites: uma vez por dia, até `paginas_por_cargo` páginas por termo (padrão 3, máximo 5; na Gupy divididas entre a busca remota e a de cada estado, pelo menos uma para cada), pausa de 5 s, sem login, sem endereços internos (exceção decidida em 2026-12-16: o endereço de dados da busca pública da Gupy, `portal.gupy.io/api/job-search/jobs`; o `private-api` continua proibido), reler o robots.txt a cada rodada, parar em 403/429/captcha. Nas outras plataformas (InfoJobs, Indeed, Vagas.com, Catho, Glassdoor): só link colado (`jf.py link`), desde que o robots.txt deixe, nunca IP ou rede interna. Plataforma nova só recebe robô depois de verificar termos e robots.txt e registrar na seção 6 do plano. Alertas por e-mail não serão feitos.
 - **TEMPORÁRIO (desde 2026-12-15): limite de uma busca por dia desligado** (`limite_diario = false` em `[tool.jobfinder]` do `pyproject.toml`); o `jf.py buscar` avisa toda vez. **Religar antes de usar com pessoas reais.**
 - Pessoas fictícias de teste: todos os dados inventados e marcados como fictícios; nunca usar os dados delas para outra pessoa.
 - Registrar a fonte (URL) e a data de coleta de cada vaga.
 - Vaga ambígua (ex.: "remoto" só no título) fica "verificar" e nunca recebe nota A.
 - **Requisito incerto: perguntar antes de julgar.** O que a vaga pede e não está no currículo base, nas respostas nem no perfil não descarta nem baixa a nota: a vaga fica "perguntar", e o agente principal faz uma pergunta por requisito, agrupando as vagas. Não vale para `requisitos_que_nao_tem`.
-- Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; nível igual ou maior atende ao pedido; sem metade dos requisitos obrigatórios, no máximo nota C; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não é PcD; currículo sem limite de páginas, DOCX em Times New Roman.
+- Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; nível igual ou maior atende ao pedido; sem metade dos requisitos obrigatórios, no máximo nota C; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não é PcD; quem pede vagas afirmativas (`vagas_afirmativas`) recebe só vagas abertas a PcD; currículo sem limite de páginas, DOCX em Times New Roman.
 - Correção de português: LanguageTool local (`language_tool_python`, `pt-BR`, Java no PATH ou `JAVA_HOME`). Nunca o serviço online.
 
 ## Arquivos de cada pessoa (`pessoas/<id>/`) e quem escreve neles
@@ -93,7 +93,7 @@ python -m uv run pip-audit
 | `vagas/avaliacao/entrada/<vaga>.md` | `triar` |
 | `vagas/avaliacao/<vaga>.json` | leitor-vagas |
 | `vagas/perguntas.md` | `nota` |
-| `candidaturas/<empresa>-<cargo>-<código>/` | `preparar` (`vaga.md`, `vaga.json`); redator (`curriculo.md`, `mensagem.md`); `conferir` (`conferencia.md`; corrige acentos em `curriculo.md` e `mensagem.md`); `confirmar` (tira dado negado de itens de lista do `curriculo.md`); agente principal (`revisao.md`, opcional); `docx` (`curriculo.docx`); `enviada`, `retorno` (`acompanhamento.json`); `followup` (`followup.md`) |
+| `candidaturas/<empresa>-<cargo>-<código>/` | `preparar` (`vaga.md`, `vaga.json`); redator (`corpo.md`, `mensagem.md`); `conferir` e `docx` (`curriculo.md` = partes fixas + `corpo.md`); `conferir` (`conferencia.md`; corrige acentos em `corpo.md` e `mensagem.md`); `confirmar` (tira dado negado de itens de lista do `corpo.md`); agente principal (`revisao.md`, opcional); `docx` (`curriculo.docx`); `enviada`, `retorno` (`acompanhamento.json`); `followup` (`followup.md`) |
 | `acompanhamento.md` | `pendentes` (refeito a partir dos `acompanhamento.json`), nunca um agente paralelo |
 
 Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesmo arquivo.
@@ -104,7 +104,7 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 |---|---|---|
 | perfilador | lê currículo, perfil e respostas; aponta lacunas; grava `curriculo-base.md` e `entrada/habilidades.yml` (nunca o `perfil.yml`) | o mais capaz |
 | leitor-vagas | só vagas que passaram nos filtros: requisitos (tem / não tem / incerto), cargo (0 a 30), empresa identificada, exigências do texto, golpe sutil (a clareza é do script) | Sonnet |
-| redator | `curriculo.md` e `mensagem.md` para UMA vaga, só com currículo base e respostas; rodada 2 corrige o que `conferencia.md` aponta | Opus |
+| redator | `corpo.md` (só o que muda por vaga; o script junta nome, contato obrigatório, Formação e Idiomas; habilidades por último) e `mensagem.md` para UMA vaga, só com currículo base e respostas; rodada 2 corrige o que `conferencia.md` aponta | Opus |
 | revisor (opcional, só se a pessoa pedir) | só exagero ou mudança de sentido; não tem Write | Sonnet |
 
 ## Scripts: `python jf.py <comando>`
@@ -115,14 +115,14 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 | `curriculo` | encontra o currículo e converte DOCX e PDF para texto (PDF escaneado vai direto para a IA) |
 | `formulario [--refazer]`, `preferencias` | gera o formulário já preenchido; lê as respostas e grava o `perfil.yml` (pergunta 8 vai para `respostas.md`) |
 | `validar`, `resumo` | confere o `perfil.yml`; mostra o perfil em linguagem simples |
-| `buscar [fonte]` | robôs da Gupy e da 99jobs para os cargos desejados (com o filtro de modalidade do site), descrição da 99jobs e filtro. Teste sem pessoa: `--teste "cargo" --saida <pasta>` (fora de `pessoas/`) |
+| `buscar [fonte]` | robôs da Gupy e da 99jobs para os cargos desejados (com os filtros do site: modalidade; híbrido e presencial só nos estados das cidades aceitas, e na 99jobs só nessas cidades; na 99jobs, também o nível), descrição da 99jobs e filtro. Teste sem pessoa: `--teste "cargo" --saida <pasta>` (fora de `pessoas/`) |
 | `filtrar` | deduplica e aplica os filtros de novo (ex.: depois de mudar o perfil) |
 | `link <endereço>` | lê a página de uma vaga achada pela pessoa e filtra |
 | `triar` | prepara as vagas que o leitor-vagas ainda não leu, em lotes de 20 |
 | `nota` | nota A–D, status no `vagas.csv` e perguntas em `perguntas.md` |
 | `responder "<requisito>" sim\|nao [detalhes]` | grava a resposta da pessoa; a nota é refeita sem IA |
 | `preparar [<código> ...] [--ab] [--forcar]` | sem código: lista as vagas A e B; com código: cria a pasta da candidatura (só A ou B, salvo `--forcar`) |
-| `conferir <código>` | trava contra invenção, empresa e cargo, palavra-chave, português → `conferencia.md`; corrige sozinho erro de acento com uma só correção |
+| `conferir <código>` | monta o `curriculo.md` (partes fixas + `corpo.md`); trava contra invenção, cargo trocado na experiência, empresa e cargo, palavra-chave, português → `conferencia.md`; corrige sozinho erro de acento com uma só correção |
 | `confirmar "<dado>" sim\|nao [detalhes] [--vaga <código>]` | grava a resposta sobre um dado sem origem; "não" com `--vaga` já tira o dado dos itens curtos de lista do currículo |
 | `docx <código>` | gera `curriculo.docx`; avisa se o texto não foi aprovado ou mudou depois da conferência |
 | `conferir-base` | trava contra invenção no `curriculo-base.md` (original, respostas e formulário) → `entrada/conferencia-base.md` |

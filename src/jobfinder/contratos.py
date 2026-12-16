@@ -9,6 +9,7 @@ from typing import Any, Protocol
 from jobfinder.dominio.conferencia import ProblemaPortugues
 from jobfinder.dominio.controle import EstadoFonte
 from jobfinder.dominio.curriculo_md import Bloco
+from jobfinder.dominio.filtros import SEM_RECORTE, Recorte
 from jobfinder.dominio.lista_vagas import LinhaVaga
 from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.dominio.vaga import DetalheVaga, PaginaDeVaga, Vaga
@@ -24,16 +25,16 @@ class FonteDeVagas(Protocol):
     @property
     def nome(self) -> str: ...
 
+    @property
+    def filtra_estado(self) -> bool:
+        """O site aceita filtro por estado (Gupy e 99jobs aceitam)."""
+        ...
+
     def buscar(
-        self,
-        navegador: Navegador,
-        termo: str,
-        modalidades: frozenset[str] = frozenset(),
-        pagina: int = 1,
+        self, navegador: Navegador, termo: str, recorte: Recorte = SEM_RECORTE, pagina: int = 1
     ) -> list[Vaga]:
-        """Busca um termo, uma página por chamada (``pagina`` começa em 1). ``modalidades``
-        (remoto, hibrido, presencial) vira filtro do próprio site; vazio = sem filtro.
-        Levanta ErroDaFonte."""
+        """Busca um termo, uma página por chamada (``pagina`` começa em 1), com os filtros do
+        ``recorte`` que o site tem (modalidade, estado, cidades, nível). Levanta ErroDaFonte."""
         ...
 
 

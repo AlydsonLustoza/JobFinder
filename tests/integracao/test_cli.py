@@ -8,8 +8,10 @@ from pathlib import Path
 import pytest
 
 from jobfinder import cli
+from jobfinder.dominio.filtros import Recorte
 from jobfinder.dominio.nota import nome_do_arquivo
 from jobfinder.infra.arquivos import gravar_yaml
+from jobfinder.infra.fontes import n99jobs
 from jobfinder.infra.navegador import NavegadorEducado
 from tests.conftest import ITEM_GUPY, PAGINA_99JOBS, RespostaFalsa, SessaoFalsa, pagina_gupy
 from tests.pdf_simples import pdf_com_texto
@@ -69,18 +71,26 @@ def test_validar_resumo_e_curriculo(tmp_path: Path, capsys: pytest.CaptureFixtur
 
 @pytest.fixture
 def internet_falsa(monkeypatch: pytest.MonkeyPatch) -> SessaoFalsa:
-    gupy_url, url_99 = "https://portal.gupy.io/job-search/term=", "https://www.99jobs.com/opportunities/"
+    gupy_url, url_99 = (
+        "https://portal.gupy.io/api/job-search/jobs?jobName=",
+        "https://www.99jobs.com/opportunities/",
+    )
     url_99 += "filtered_search?search%5Bterm%5D="
-    remoto = "&workplaceTypes%5B%5D=remote"
+    remoto = "&workplaceType=remote"
     cheia, vazia = pagina_gupy([ITEM_GUPY]), pagina_gupy([])
+    so_clt = n99jobs.endereco("atendente", Recorte(regimes=frozenset({"CLT"})))
+    pagina1, pagina2 = "&limit=100&offset=0", "&limit=100&offset=100"
     sessao = SessaoFalsa(
         {
-            gupy_url + "atendente": RespostaFalsa(200, cheia),
-            gupy_url + "atendente&page=2": RespostaFalsa(200, vazia),
-            gupy_url + "atendente" + remoto: RespostaFalsa(200, cheia),
-            gupy_url + "atendente" + remoto + "&page=2": RespostaFalsa(200, vazia),
+            gupy_url + "atendente" + pagina1: RespostaFalsa(200, cheia),
+            gupy_url + "atendente" + pagina2: RespostaFalsa(200, vazia),
+            gupy_url + "atendente" + remoto + pagina1: RespostaFalsa(200, cheia),
+            gupy_url + "atendente" + remoto + pagina2: RespostaFalsa(200, vazia),
             url_99 + "atendente": RespostaFalsa(200, PAGINA_99JOBS),
             url_99 + "atendente&page=2": RespostaFalsa(200, '<div class="opportunities-list"></div>'),
+            # perfil só com contrato CLT: a 99jobs recebe o filtro de nível (sem estágio, autônomo...)
+            so_clt: RespostaFalsa(200, PAGINA_99JOBS),
+            so_clt + "&page=2": RespostaFalsa(200, '<div class="opportunities-list"></div>'),
         }
     )
     sessao.close = lambda: None  # type: ignore[attr-defined]
@@ -136,7 +146,7 @@ def test_buscar_so_remoto_usa_filtro_do_site(
     assert "gupy: 1 vagas (1 de 1 termos)" in texto
     pedidos = [u for u in internet_falsa.pedidos if "job-search" in u]
     assert len(pedidos) == 2  # páginas 1 e 2 (a 2 vem vazia: para)
-    assert all("workplaceTypes" in u for u in pedidos)
+    assert all("workplaceType=remote" in u for u in pedidos)
 
 
 @pytest.mark.parametrize(

@@ -1,24 +1,27 @@
-"""Robô da Gupy: página pública de busca do portal (portal.gupy.io).
+"""Robô da Gupy: a busca pública do portal (portal.gupy.io).
 
-A página traz as vagas em formato de dados, no bloco __NEXT_DATA__
-(props.pageProps.initialJobList.data), 12 por página (&page=N para as seguintes),
-e nunca os endereços internos da Gupy.
+Usa o endereço de dados que a própria página de busca do portal chama
+(portal.gupy.io/api/job-search/jobs; decisão do usuário em 2026-12-16, ideia do career-ops): 100 vagas
+por pedido, contra 12 da página, com os mesmos campos (descrição, contrato, modalidade, datas, PcD) e as
+mais novas primeiro. Sem login. O robots.txt do portal libera tudo. Filtros: jobName (o cargo, buscado
+no título), workplaceType (modalidades separadas por vírgula) e state (estado por extenso, ex.:
+Pernambuco). O private-api da Gupy continua proibido.
 """
 
 import json
-import re
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import quote
 
 from jobfinder.contratos import Navegador
 from jobfinder.dominio.erros import PaginaMudou
+from jobfinder.dominio.filtros import SEM_RECORTE, Recorte
 from jobfinder.dominio.texto import limpar, texto_de_html, uf
 from jobfinder.dominio.vaga import Vaga
 
 NOME = "gupy"
-BUSCA = "https://portal.gupy.io/job-search/term={termo}"
-_DADOS = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
+BUSCA = "https://portal.gupy.io/api/job-search/jobs?jobName={termo}"
+POR_PAGINA = 100
 
 MODALIDADE = {"remote": "remoto", "hybrid": "hibrido", "on-site": "presencial"}
 _FILTRO = {nosso: deles for deles, nosso in MODALIDADE.items()}
@@ -64,36 +67,43 @@ def _vaga(item: Mapping[str, Any], pagina_busca: str) -> Vaga:
     )
 
 
-def endereco(termo: str, modalidades: frozenset[str] = frozenset(), pagina: int = 1) -> str:
-    """Endereço da busca; cada modalidade vira um filtro workplaceTypes[] do site."""
-    filtros = "".join(f"&workplaceTypes%5B%5D={_FILTRO[m]}" for m in sorted(modalidades) if m in _FILTRO)
-    return BUSCA.format(termo=quote(termo)) + filtros + (f"&page={pagina}" if pagina > 1 else "")
+def endereco(termo: str, modalidades: frozenset[str] = frozenset(), pagina: int = 1, estado: str = "") -> str:
+    """Endereço da busca: modalidades em workplaceType (separadas por vírgula), estado por extenso em
+    state, POR_PAGINA vagas por pedido (offset = onde a página começa)."""
+    filtro = ",".join(_FILTRO[m] for m in sorted(modalidades) if m in _FILTRO)
+    return (
+        BUSCA.format(termo=quote(termo))
+        + (f"&workplaceType={filtro}" if filtro else "")
+        + (f"&state={quote(estado)}" if estado else "")
+        + f"&limit={POR_PAGINA}&offset={(pagina - 1) * POR_PAGINA}"
+    )
 
 
-def interpretar(pagina: str, pagina_busca: str) -> list[Vaga]:
-    """Extrai as vagas do HTML da página de busca. Função pura (sem rede)."""
-    achado = _DADOS.search(pagina)
-    if not achado:
-        raise PaginaMudou("A página da Gupy mudou: não encontrei o bloco de dados (__NEXT_DATA__).")
+def interpretar(resposta: str, pagina_busca: str) -> list[Vaga]:
+    """Extrai as vagas da resposta (JSON) da busca. Função pura (sem rede)."""
     try:
-        dados = json.loads(achado.group(1))
-        lista = dados["props"]["pageProps"]["initialJobList"]["data"]
+        lista = json.loads(resposta)["data"]
     except (json.JSONDecodeError, KeyError, TypeError) as e:
-        raise PaginaMudou("A página da Gupy mudou: não encontrei a lista de vagas (initialJobList).") from e
+        raise PaginaMudou("A busca da Gupy mudou: a resposta não traz a lista de vagas (data).") from e
     if not isinstance(lista, list):
-        raise PaginaMudou("A página da Gupy mudou: a lista de vagas veio num formato inesperado.")
-    return [_vaga(item, pagina_busca) for item in lista if isinstance(item, Mapping)]
+        raise PaginaMudou("A busca da Gupy mudou: a lista de vagas veio num formato inesperado.")
+    return [
+        _vaga(item, pagina_busca)
+        for item in lista
+        if isinstance(item, Mapping) and item.get("id") not in (None, "")  # sem código, não dá para guardar
+    ]
 
 
 class FonteGupy:
     nome = NOME
+    filtra_estado = True
 
     def buscar(
         self,
         navegador: Navegador,
         termo: str,
-        modalidades: frozenset[str] = frozenset(),
+        recorte: Recorte = SEM_RECORTE,
         pagina: int = 1,
     ) -> list[Vaga]:
-        url = endereco(termo, modalidades, pagina)
+        url = endereco(termo, recorte.modalidades, pagina, recorte.estado)
         return interpretar(navegador.pegar(url), url)

@@ -40,6 +40,16 @@ class CorretorFalso:
 
 
 @dataclass
+class CorretorDeAcento(CorretorFalso):
+    """Acha "experiencia" sem acento (uma só sugestão: o script corrige sozinho)."""
+
+    def verificar(self, texto: str) -> list[ProblemaPortugues]:
+        if "experiencia" not in texto:
+            return []
+        return [ProblemaPortugues("X", "TYPOS", "Erro de ortografia.", "experiencia", ("experiência",))]
+
+
+@dataclass
 class EscritorFalso:
     gravados: list[tuple[Path, str, int]] = field(default_factory=list)
 
@@ -226,14 +236,42 @@ def test_conferir_corrige_acentos(
     )
     (pasta / "mensagem.md").write_text(MENSAGEM, encoding="utf-8")
 
-    @dataclass
-    class CorretorDeAcento(CorretorFalso):
-        def verificar(self, texto: str) -> list[ProblemaPortugues]:
-            if "experiencia" not in texto:
-                return []
-            return [ProblemaPortugues("X", "TYPOS", "Erro de ortografia.", "experiencia", ("experiência",))]
-
     _, c = candidatura.conferir(repo, pessoa, CODIGO, CorretorDeAcento(), HOJE)
     assert "experiência com clientes" in (pasta / "curriculo.md").read_text(encoding="utf-8")
     assert c.corrigidos == ("experiencia -> experiência",) and not c.portugues
     assert "o script corrigiu acentos" in (pasta / "conferencia.md").read_text(encoding="utf-8")
+
+
+def test_corpo_do_redator_com_partes_fixas(
+    ambiente: tuple[RepositorioPessoasArquivos, Pessoa, ArmazemEmMemoria],
+) -> None:
+    repo, pessoa, _ = ambiente
+    dados = preparar(ambiente)
+    pasta = pessoa.pasta / "candidaturas" / dados.pasta
+    (pessoa.pasta / "curriculo-base.md").write_text(
+        BASE + "\n## Formação\n\n- **Administração** - Faculdade X - cursando\n", encoding="utf-8"
+    )
+    contato = {"email": "ana@exemplo.com", "telefone": "(11) 90000-0000"}
+    gravar_yaml(pessoa.pasta / "perfil.yml", {**PERFIL, "nome": "Ana Lima", "contato": contato})
+    (pasta / "corpo.md").write_text(
+        "## Ferramentas\n\n- Excel intermediário e Word, SAP\n\n## Resumo\n\nexperiencia com Excel\n",
+        encoding="utf-8",
+    )
+    (pasta / "mensagem.md").write_text(MENSAGEM, encoding="utf-8")
+
+    _, c = candidatura.conferir(repo, pessoa, CODIGO, CorretorDeAcento(), HOJE)
+    curriculo = (pasta / "curriculo.md").read_text(encoding="utf-8")
+    # o script montou o curriculo.md: nome do perfil, Formação do currículo base, ordem fixa
+    assert curriculo.startswith("# Ana Lima\n") and "Faculdade X" in curriculo
+    assert curriculo.index("## Resumo") < curriculo.index("## Formação") < curriculo.index("## Ferramentas")
+    assert "ana@exemplo.com | (11) 90000-0000" in curriculo
+    # o acento foi corrigido no corpo.md (o arquivo do redator), não só no montado
+    assert "experiência com Excel" in (pasta / "corpo.md").read_text(encoding="utf-8")
+    assert "experiência com Excel" in curriculo and c.corrigidos == ("experiencia -> experiência",)
+
+    tirados = candidatura.confirmar(repo, pessoa, "SAP", sim=False, detalhes="", hoje=HOJE, vaga=CODIGO)
+    assert tirados == 1 and "SAP" not in (pasta / "corpo.md").read_text(encoding="utf-8")
+    # o corpo.md mudou depois da conferência: o docx monta de novo e avisa
+    avisos = candidatura.gerar_docx(repo, pessoa, CODIGO, EscritorFalso())[1]
+    assert avisos and "mudou depois da conferência" in avisos[0]
+    assert "SAP" not in (pasta / "curriculo.md").read_text(encoding="utf-8")

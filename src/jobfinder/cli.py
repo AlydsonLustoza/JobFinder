@@ -46,7 +46,8 @@ from typing import Any
 
 from jobfinder.dominio.acompanhamento import DIAS_PARA_FOLLOWUP
 from jobfinder.dominio.erros import EntradaInvalida, ErroJobFinder
-from jobfinder.dominio.perfil import TEXTO, cargos_desejados, modalidades_da_busca
+from jobfinder.dominio.filtros import criterios_de, recortes_da_busca
+from jobfinder.dominio.perfil import TEXTO, cargos_desejados
 from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.dominio.vaga import PaginaDeVaga
 from jobfinder.infra.armazem_vagas import ArmazemVagasArquivos
@@ -255,9 +256,14 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
         log.info("Pessoa: %s", pessoa.nome)
         log.info("Termos buscados (%d): %s", len(termos), ", ".join(termos))
 
-    modalidades = modalidades_da_busca(perfil)
-    if modalidades:
-        log.info("Filtro do próprio site: só vagas %s.", " ou ".join(TEXTO[m] for m in sorted(modalidades)))
+    recortes = recortes_da_busca(criterios_de(perfil))
+    for recorte in recortes:
+        if recorte.modalidades or recorte.estado:
+            log.info(
+                "Filtro do próprio site: só vagas %s%s.",
+                " ou ".join(TEXTO[m] for m in sorted(recorte.modalidades)) or "de qualquer modalidade",
+                f" em {recorte.estado}" if recorte.estado else "",
+            )
     config = ler_configuracao(repo.raiz)
     if not config.limite_diario:
         log.warning(
@@ -278,7 +284,7 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
             termos,
             hoje=date.today(),
             limite_diario=config.limite_diario,
-            modalidades=modalidades,
+            recortes=recortes,
             paginas=config.paginas_por_cargo,
         )
         log.info("\nResultado por fonte:")

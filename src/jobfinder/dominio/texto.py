@@ -14,6 +14,13 @@ ESTADOS: dict[str, str] = {
 }  # fmt: skip
 
 _TAG = re.compile(r"<[^>]+>")
+_MINUSCULAS_NO_NOME = frozenset({"de", "do", "da", "dos", "das"})
+
+
+def nome_do_estado(sigla: str) -> str:
+    """'PE' -> 'Pernambuco'; 'RN' -> 'Rio Grande do Norte'. Sigla desconhecida: ''."""
+    nome = next((n for n, s in ESTADOS.items() if s == sigla.upper()), "")
+    return " ".join(p if p in _MINUSCULAS_NO_NOME else p.capitalize() for p in nome.split())
 
 
 def limpar(texto: str | None) -> str:

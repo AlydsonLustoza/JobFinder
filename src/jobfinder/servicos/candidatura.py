@@ -27,6 +27,7 @@ from jobfinder.dominio.conferencia import (
     texto_da_conferencia,
     tirar_dado_negado,
 )
+from jobfinder.dominio.curriculo_fixo import montar_curriculo, partes_fixas
 from jobfinder.dominio.curriculo_md import ler_markdown, texto_simples
 from jobfinder.dominio.erros import CorretorIndisponivel, EntradaInvalida
 from jobfinder.dominio.formulario import bloco_de_respostas
@@ -38,6 +39,7 @@ from jobfinder.servicos.setup import CABECALHO_RESPOSTAS, RESPOSTAS
 CURRICULO_BASE = "curriculo-base.md"
 VAGA_MD, VAGA_JSON = "vaga.md", "vaga.json"
 CURRICULO_MD, MENSAGEM_MD = "curriculo.md", "mensagem.md"
+CORPO_MD = "corpo.md"  # parte do currículo escrita pelo redator; o script junta as partes fixas
 CONFERENCIA_MD, CURRICULO_DOCX = "conferencia.md", "curriculo.docx"
 
 
@@ -154,6 +156,21 @@ def _ler_obrigatorio(repo: RepositorioPessoas, pessoa: Pessoa, relativo: str, di
     return texto
 
 
+def _curriculo_atual(repo: RepositorioPessoas, pessoa: Pessoa, base: str) -> tuple[str, bool]:
+    """O curriculo.md da candidatura. Se o redator escreveu corpo.md, o script monta (e grava) o
+    curriculo.md com as partes fixas (cabeçalho, Formação, Idiomas). Devolve (texto, veio do corpo.md).
+    Candidaturas antigas, sem corpo.md, usam o curriculo.md escrito inteiro pelo redator."""
+    corpo = repo.ler_texto(pessoa, f"{base}/{CORPO_MD}")
+    if corpo is None or not corpo.strip():
+        dica = "O redator (IA) ainda não escreveu os textos: rode /apply."
+        return _ler_obrigatorio(repo, pessoa, f"{base}/{CURRICULO_MD}", dica), False
+    fixas = partes_fixas(repo.ler_texto(pessoa, CURRICULO_BASE) or "", repo.ler_perfil(pessoa) or {})
+    curriculo = montar_curriculo(corpo, fixas)
+    if repo.ler_texto(pessoa, f"{base}/{CURRICULO_MD}") != curriculo:
+        repo.gravar_texto(pessoa, f"{base}/{CURRICULO_MD}", curriculo)
+    return curriculo, True
+
+
 def _portugues(
     corretor: Corretor, curriculo: str, mensagem: str
 ) -> tuple[list[ProblemaPortugues] | None, str]:
@@ -173,29 +190,48 @@ def conferir(
     repo: RepositorioPessoas, pessoa: Pessoa, alvo: str, corretor: Corretor, hoje: date
 ) -> tuple[str, Conferencia]:
     """Roda as checagens fixas e grava conferencia.md. Devolve (pasta, conferência).
-    Erro de acento com uma só correção possível é corrigido aqui mesmo no curriculo.md e no mensagem.md,
-    sem chamar o redator de novo (aparece nos avisos do conferencia.md)."""
+    Antes, monta o curriculo.md a partir do corpo.md do redator e das partes fixas. Erro de acento com
+    uma só correção possível é corrigido aqui mesmo (no corpo.md, ou no curriculo.md antigo, e no
+    mensagem.md), sem chamar o redator de novo (aparece nos avisos do conferencia.md)."""
     pasta = achar_candidatura(repo, pessoa, alvo)
     dados = ler_candidatura(repo, pessoa, pasta)
     base = f"{PASTA_CANDIDATURAS}/{pasta}"
     dica = "O redator (IA) ainda não escreveu os textos: rode /apply."
-    curriculo = _ler_obrigatorio(repo, pessoa, f"{base}/{CURRICULO_MD}", dica)
+    curriculo, do_corpo = _curriculo_atual(repo, pessoa, base)
     mensagem = _ler_obrigatorio(repo, pessoa, f"{base}/{MENSAGEM_MD}", dica)
+    curriculo_base = _ler_obrigatorio(repo, pessoa, CURRICULO_BASE, "Rode o /setup antes.")
     origens = montar_origens(
-        _ler_obrigatorio(repo, pessoa, CURRICULO_BASE, "Rode o /setup antes."),
+        curriculo_base,
         repo.ler_texto(pessoa, RESPOSTAS) or "",
         repo.ler_perfil(pessoa) or {},
     )
     portugues, erro = _portugues(corretor, curriculo, mensagem)
-    resultado = conferir_textos(dados, curriculo, mensagem, origens, portugues=portugues, portugues_erro=erro)
+    resultado = conferir_textos(
+        dados,
+        curriculo,
+        mensagem,
+        origens,
+        portugues=portugues,
+        portugues_erro=erro,
+        curriculo_base=curriculo_base,
+    )
     correcoes = correcoes_seguras(resultado.portugues)
     if correcoes:
-        curriculo, mensagem = aplicar_correcoes(curriculo, correcoes), aplicar_correcoes(mensagem, correcoes)
-        repo.gravar_texto(pessoa, f"{base}/{CURRICULO_MD}", curriculo)
+        do_redator = f"{base}/{CORPO_MD if do_corpo else CURRICULO_MD}"
+        texto = repo.ler_texto(pessoa, do_redator) or ""
+        repo.gravar_texto(pessoa, do_redator, aplicar_correcoes(texto, correcoes))
+        mensagem = aplicar_correcoes(mensagem, correcoes)
         repo.gravar_texto(pessoa, f"{base}/{MENSAGEM_MD}", mensagem)
+        curriculo, _ = _curriculo_atual(repo, pessoa, base)
         portugues, erro = _portugues(corretor, curriculo, mensagem)
         resultado = conferir_textos(
-            dados, curriculo, mensagem, origens, portugues=portugues, portugues_erro=erro
+            dados,
+            curriculo,
+            mensagem,
+            origens,
+            portugues=portugues,
+            portugues_erro=erro,
+            curriculo_base=curriculo_base,
         )
         resultado.corrigidos = tuple(f"{a} -> {b}" for a, b in correcoes.items())
     repo.gravar_texto(pessoa, f"{base}/{CONFERENCIA_MD}", texto_da_conferencia(resultado, hoje.isoformat()))
@@ -214,8 +250,8 @@ def confirmar(
 ) -> int:
     """Grava em respostas.md a resposta da pessoa sobre um dado do texto gerado que não tinha origem.
     "sim": o dado passa a ter origem. "não": o dado vira proibido e o texto precisa ser corrigido; com
-    ``vaga``, o script já tira o dado dos itens curtos de lista do curriculo.md (frases ficam para o
-    redator). Devolve quantas vezes o dado saiu do currículo."""
+    ``vaga``, o script já tira o dado dos itens curtos de lista do corpo.md (ou do curriculo.md antigo;
+    frases ficam para o redator). Devolve quantas vezes o dado saiu do currículo."""
     item = " ".join(item.split())
     if not item:
         raise EntradaInvalida('Diga qual é o dado (ex.: "SAP").')
@@ -229,9 +265,12 @@ def confirmar(
     if sim or not vaga:
         return 0
     try:
-        relativo = f"{PASTA_CANDIDATURAS}/{achar_candidatura(repo, pessoa, vaga)}/{CURRICULO_MD}"
+        base = f"{PASTA_CANDIDATURAS}/{achar_candidatura(repo, pessoa, vaga)}"
     except EntradaInvalida:
         return 0
+    relativo = (
+        f"{base}/{CORPO_MD}" if repo.ler_texto(pessoa, f"{base}/{CORPO_MD}") else f"{base}/{CURRICULO_MD}"
+    )
     curriculo = repo.ler_texto(pessoa, relativo)
     if not curriculo:
         return 0
@@ -244,11 +283,12 @@ def confirmar(
 def gerar_docx(
     repo: RepositorioPessoas, pessoa: Pessoa, alvo: str, escritor: EscritorDeDocx
 ) -> tuple[str, list[str]]:
-    """Gera curriculo.docx a partir do curriculo.md. Devolve (caminho relativo, avisos).
-    Avisa (sem impedir) se o texto não foi aprovado na conferência ou mudou depois dela."""
+    """Gera curriculo.docx a partir do curriculo.md (montado de novo, se houver corpo.md). Devolve
+    (caminho relativo, avisos). Avisa (sem impedir) se o texto não foi aprovado na conferência ou mudou
+    depois dela."""
     pasta = achar_candidatura(repo, pessoa, alvo)
     base = f"{PASTA_CANDIDATURAS}/{pasta}"
-    curriculo = _ler_obrigatorio(repo, pessoa, f"{base}/{CURRICULO_MD}", "O redator (IA) ainda não escreveu.")
+    curriculo, _ = _curriculo_atual(repo, pessoa, base)
     mensagem = repo.ler_texto(pessoa, f"{base}/{MENSAGEM_MD}") or ""
     avisos: list[str] = []
     conferencia = repo.ler_texto(pessoa, f"{base}/{CONFERENCIA_MD}")
@@ -258,7 +298,7 @@ def gerar_docx(
         situacao, marca = ler_conferencia(conferencia)
         if marca != assinatura(curriculo, mensagem):
             avisos.append(
-                "curriculo.md ou mensagem.md mudou depois da conferência: rode python jf.py conferir de novo"
+                "o currículo ou a mensagem mudou depois da conferência: rode python jf.py conferir de novo"
             )
         elif situacao != "aprovado":
             avisos.append(f"a conferência não aprovou o texto (situação: {situacao}); veja conferencia.md")

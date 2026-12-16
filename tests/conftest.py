@@ -53,8 +53,8 @@ class NavegadorFalso:
 
 
 def pagina_gupy(itens: list[dict[str, object]]) -> str:
-    dados = {"props": {"pageProps": {"initialJobList": {"data": itens, "pagination": {"total": len(itens)}}}}}
-    return f'<html><script id="__NEXT_DATA__" type="application/json">{json.dumps(dados)}</script></html>'
+    """Resposta da busca da Gupy (JSON), como a do portal."""
+    return json.dumps({"data": itens, "pagination": {"total": len(itens), "limit": 100, "offset": 0}})
 
 
 ITEM_GUPY: dict[str, object] = {
@@ -101,7 +101,7 @@ def vaga() -> Vaga:
         titulo="Atendente",
         empresa="Empresa",
         link="https://exemplo/1",
-        pagina_busca="https://portal.gupy.io/job-search/term=atendente",
+        pagina_busca="https://portal.gupy.io/api/job-search/jobs?jobName=atendente",
         estado="São Paulo",
         coletada_em="2026-12-15T10:00:00",
         termos=["atendente"],

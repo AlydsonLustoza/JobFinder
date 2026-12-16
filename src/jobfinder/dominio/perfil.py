@@ -73,10 +73,28 @@ def _conferir_valores(valores: list[Any], aceitos: tuple[str, ...], nome: str, v
             v.erros.append(f"{nome} desconhecido: {item!r}. Use: {', '.join(aceitos)}.")
 
 
+def _conferir_pcd(perfil: Perfil, v: Validacao) -> None:
+    if perfil.get("vagas_afirmativas") is True and perfil.get("pcd") is not True:
+        v.avisos.append("Pediu só vagas afirmativas (para PcD), mas não respondeu que é PcD: confira.")
+
+
+def _conferir_contato(perfil: Perfil, v: Validacao) -> None:
+    """E-mail e telefone são obrigatórios no currículo (decisão de 2026-12-16): sem eles o /apply não
+    monta o currículo. No perfil é só aviso, para não travar o setup."""
+    contato = _dict(perfil.get("contato"))
+    faltam = [
+        nome for campo, nome in (("email", "e-mail"), ("telefone", "telefone")) if not contato.get(campo)
+    ]
+    if faltam:
+        v.avisos.append(f"Falta {' e '.join(faltam)} em contato: o currículo não pode ser montado sem eles.")
+
+
 def validar_perfil(perfil: Perfil) -> Validacao:
     v = Validacao()
     if not perfil.get("nome"):
         v.erros.append("Falta o nome.")
+    _conferir_contato(perfil, v)
+    _conferir_pcd(perfil, v)
     esc = _dict(perfil.get("escolaridade")).get("nivel")
     if esc not in ESCOLARIDADE:
         v.erros.append(f"escolaridade.nivel inválido ({esc!r}). Use um destes: {', '.join(ESCOLARIDADE)}.")
@@ -121,15 +139,6 @@ def cargos_desejados(perfil: Perfil) -> list[str]:
     return [str(c).strip() for c in valor if str(c).strip()] if isinstance(valor, list) else []
 
 
-def modalidades_da_busca(perfil: Perfil) -> frozenset[str]:
-    """Modalidades para pedir ao site na busca. Vazio = sem filtro (aceita todas ou não informou)."""
-    valor = _dict(perfil.get("preferencias")).get("modalidades_aceitas")
-    aceitas = (
-        frozenset(str(m) for m in valor if str(m) in MODALIDADES) if isinstance(valor, list) else frozenset()
-    )
-    return frozenset() if aceitas == frozenset(MODALIDADES) else aceitas
-
-
 def _juntar(itens: object) -> str:
     if not isinstance(itens, list) or not itens:
         return "(não informado)"
@@ -165,6 +174,8 @@ def linhas_do_resumo(p: Perfil) -> list[str]:
         f"Palavras que eliminam a vaga: {_juntar(p.get('palavras_eliminatorias'))}",
         f"Já disse que não sabe: {_juntar(p.get('requisitos_que_nao_tem'))}",
     ]
+    if p.get("vagas_afirmativas") is True:
+        linhas.append("Vagas: só as abertas a PcD (vagas afirmativas)")
     if p.get("pendencias"):
         linhas.append(f"Pendências: {_juntar(p.get('pendencias'))}")
     return linhas
