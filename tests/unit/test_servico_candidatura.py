@@ -94,7 +94,7 @@ def test_notas_atuais_nao_gravam_nada(
 ) -> None:
     _, _, armazem = ambiente
     notas = filtro.notas_atuais(armazem, PERFIL, HOJE)
-    assert {n.vaga.id: n.letra for n in notas} == {"gupy:1": "A", "gupy:2": ""}
+    assert {n.vaga.id: n.boa for n in notas} == {"gupy:1": True, "gupy:2": False}
     assert armazem.lista == [] and armazem.perguntas == ""
 
 
@@ -173,7 +173,7 @@ def test_conferir_confirmar_e_docx(
     assert avisos == ["a conferência não aprovou o texto (situação: reprovado); veja conferencia.md"]
 
     (pasta / "curriculo.md").write_text(CURRICULO, encoding="utf-8")
-    assert "mudou depois da conferência" in candidatura.gerar_docx(repo, pessoa, CODIGO, escritor)[1][0]
+    assert "mudaram depois da conferência" in candidatura.gerar_docx(repo, pessoa, CODIGO, escritor)[1][0]
     _, c = candidatura.conferir(repo, pessoa, CODIGO, CorretorFalso(erro="sem Java"), HOJE)
     assert c.situacao == "incompleto"
     candidatura.confirmar(repo, pessoa, "Word", sim=True, detalhes="", hoje=HOJE)
@@ -273,5 +273,5 @@ def test_corpo_do_redator_com_partes_fixas(
     assert tirados == 1 and "SAP" not in (pasta / "corpo.md").read_text(encoding="utf-8")
     # o corpo.md mudou depois da conferência: o docx monta de novo e avisa
     avisos = candidatura.gerar_docx(repo, pessoa, CODIGO, EscritorFalso())[1]
-    assert avisos and "mudou depois da conferência" in avisos[0]
+    assert avisos and "mudaram depois da conferência" in avisos[0]
     assert "SAP" not in (pasta / "curriculo.md").read_text(encoding="utf-8")

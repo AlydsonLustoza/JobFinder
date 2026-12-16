@@ -33,8 +33,8 @@ O caminho de uma pessoa ([fluxo completo](PLANO-busca-emprego.md#2-fluxo-complet
 
 1. **Perfil** (`/setup`): o script lê o currículo e gera um formulário já preenchido; a pessoa responde; a IA (perfilador) monta o currículo base; o script confere se nada foi inventado.
 2. **Busca** (`jf.py buscar`): robôs buscam vagas na Gupy e na 99jobs para os cargos desejados, já com os filtros do próprio site; o script descarta o que não serve (golpe, salário baixo, cidade fora, contrato não aceito...).
-3. **Nota** (`/triar`): a IA (leitor-vagas) lê as vagas que passaram e diz o que a pessoa tem ou não tem de cada requisito; o script dá a nota de A a D. Requisito em dúvida vira pergunta para a pessoa.
-4. **Candidatura** (`/apply`): para as vagas A e B, a IA (redator) escreve a parte do currículo que muda por vaga e a mensagem; o script monta o currículo completo, confere tudo e gera o DOCX.
+3. **Nota** (`/triar`): a IA (leitor-vagas) lê as vagas que passaram e diz o que a pessoa tem ou não tem de cada requisito; o script dá a nota de 0 a 100 (boa = acima de 60). Requisito em dúvida vira pergunta para a pessoa.
+4. **Candidatura** (`/apply`): para as vagas boas (nota acima de 60), a IA (redator) escreve a parte do currículo que muda por vaga e a mensagem; o script monta o currículo completo, confere tudo e gera o DOCX.
 5. **Acompanhamento**: a pessoa envia por conta própria e registra (`enviada`, `retorno`); o script lista as candidaturas sem resposta e faz o rascunho do follow-up.
 
 ## Instalação
@@ -65,7 +65,7 @@ python jf.py novo "Nome Completo"     # cadastra e ativa a pessoa
 1. Coloque o currículo (DOCX, PDF, MD ou TXT) em `pessoas/<id>/entrada/` e rode `/setup` no Claude Code.
 2. `python jf.py buscar` para buscar e filtrar vagas. A lista fica em `pessoas/<id>/vagas/vagas.csv` (abre no Excel).
 3. `/triar` para a nota das vagas e as perguntas sobre requisitos.
-4. `/apply` para preparar as candidaturas das vagas A e B. Cada uma fica em `pessoas/<id>/candidaturas/<empresa>-<cargo>-<código>/`, com `curriculo.docx` e `mensagem.md`.
+4. `/apply` para preparar as candidaturas das vagas boas (nota acima de 60). Cada uma fica em `pessoas/<id>/candidaturas/<empresa>-<cargo>-<código>/`, com `curriculo.docx` e `mensagem.md`.
 5. Depois de enviar: `python jf.py enviada <código>`; quando a empresa responder: `python jf.py retorno <código> "<resposta>"`.
 
 Em qualquer momento, `python jf.py guia` mostra o que falta fazer e o próximo passo, e diz quem faz cada um: você, o script ou a IA. As perguntas que só a pessoa pode responder (sobre o currículo, os requisitos das vagas e os dados sem origem) são feitas no terminal, uma por vez, por `python jf.py perguntas`; cada resposta é gravada na hora.
@@ -87,7 +87,7 @@ Scripts (`python jf.py <comando>`, código em [cli.py](src/jobfinder/cli.py)):
 | `buscar [fonte]` | busca vagas na Gupy e na 99jobs e aplica os filtros |
 | `filtrar` | aplica os filtros de novo (por exemplo, depois de mudar o perfil) |
 | `link <endereço>` | lê a página de uma vaga achada pela pessoa em outro site |
-| `triar`, `nota` | prepara as vagas para a IA ler; dá a nota de A a D |
+| `triar`, `nota` | prepara as vagas para a IA ler; dá a nota de 0 a 100 |
 | `responder "<requisito>" sim\|nao` | grava a resposta da pessoa sobre um requisito |
 | `preparar`, `conferir`, `confirmar`, `docx` | prepara a candidatura, confere o texto, grava confirmações e gera o DOCX |
 | `conferir-base` | confere se o currículo base não inventou nada |
@@ -121,7 +121,7 @@ Limites dos robôs: até `paginas_por_cargo` páginas por cargo (padrão 3), pau
 ## Como a nota é dada
 
 - **Filtros eliminatórios** (script): golpe, salário abaixo do mínimo, contrato ou modalidade não aceitos, cidade fora da lista, vaga confidencial, vaga encerrada ou com mais de 30 dias. Na dúvida, a vaga não é descartada: fica para "verificar". Ver [Filtros eliminatórios](PLANO-busca-emprego.md#9-filtros-eliminatórios).
-- **Nota de A a D** (script, com a leitura da IA): requisitos que a pessoa tem, cargo, clareza da vaga, empresa identificada, salário. Requisito em dúvida vira pergunta antes de qualquer nota. Ver [Nota de aderência](PLANO-busca-emprego.md#10-nota-de-aderência-a-a-d) e [Requisitos incertos](PLANO-busca-emprego.md#101-requisitos-incertos).
+- **Nota de 0 a 100, boa acima de 60** (script, com a leitura da IA): requisitos que a pessoa tem, cargo, clareza da vaga, empresa identificada, salário. Requisito em dúvida vira pergunta antes de qualquer nota. Ver [Nota de aderência](PLANO-busca-emprego.md#10-nota-de-aderência-0-a-100) e [Requisitos incertos](PLANO-busca-emprego.md#101-requisitos-incertos).
 - **Conferência do currículo gerado** (script): trava contra invenção, cargo trocado, palavra-chave da vaga e português. Ver [Conferência do currículo](PLANO-busca-emprego.md#82-conferência-do-currículo-gerado-jfpy-conferir).
 
 ## Estrutura do projeto

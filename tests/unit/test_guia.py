@@ -14,6 +14,7 @@ from jobfinder.dominio.guia import (
     assinatura_da_analise,
     itens_entre_aspas,
     ja_respondidos,
+    linhas_dos_itens,
     perfilador_pendentes,
     perfilador_respondido,
     perguntas_da_analise,
@@ -76,11 +77,11 @@ def test_depois_do_setup() -> None:
     assert comandos(PRONTA) == []
     assert comandos(replace(PRONTA, tem_vagas=False)) == ["python jf.py buscar"]
     p = Pendencias(requisitos=(Requisito("Excel", 2, True),))
-    situacao = replace(PRONTA, esperando_leitura=4, ab_sem_candidatura=2)
+    situacao = replace(PRONTA, esperando_leitura=4, boas_sem_candidatura=2)
     passos = proximos_passos(situacao, p)
     assert [x.comando for x in passos] == ["/triar", "python jf.py perguntas", "/apply"]
     assert passos[0].quem == "ia" and "4 vaga(s)" in passos[0].texto
-    assert passos[2].quem == "voce" and passos[2].texto.startswith("2 vaga(s) A ou B")
+    assert passos[2].quem == "voce" and passos[2].texto.startswith("2 vaga(s) boa(s) (nota acima de 60)")
 
 
 @pytest.mark.parametrize(
@@ -194,3 +195,11 @@ def test_perguntas_feitas_guarda_as_lacunas() -> None:
     volta = PerguntasFeitas.de_dict(yaml.safe_load(feitas.para_texto()))
     assert volta.lacunas == feitas.lacunas
     assert Pendencias(lacunas=("x",), requisitos=(Requisito("y", 1, True),)).total() == 2
+
+
+def test_linhas_dos_itens() -> None:
+    texto = (
+        '## Confirmar com a pessoa\n\n- "SAP" (currículo). Linha: Uso de SAP e Excel\n- "Trello" (mensagem)\n'
+        '## Avisos\n\n- "Jira" (currículo). Linha: outra\n'
+    )
+    assert linhas_dos_itens(texto, "Confirmar com a pessoa") == {"SAP": "Uso de SAP e Excel"}

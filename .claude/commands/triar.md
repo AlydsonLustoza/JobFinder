@@ -1,5 +1,5 @@
 ---
-description: Lê as vagas que passaram nos filtros (IA leitor-vagas), dá a nota A a D (script) e faz as perguntas sobre requisitos incertos
+description: Lê as vagas que passaram nos filtros (IA leitor-vagas), dá a nota de 0 a 100 (script; boa = acima de 60) e faz as perguntas sobre requisitos incertos
 argument-hint: "[id da pessoa (opcional)]"
 ---
 
@@ -17,7 +17,7 @@ Rode `python jf.py triar`. Se não houver vagas esperando leitura, pule para o p
 
 ## 2. Nota (script)
 
-Rode `python jf.py nota` e mostre o resumo em linguagem simples (quantas A, B, C, D, "verificar" e "perguntar"). Se avisar de avaliação ignorada (JSON com erro), apague esse `vagas/avaliacao/<vaga>.json` e volte ao passo 1 só para ela.
+Rode `python jf.py nota` e mostre o resumo em linguagem simples (quantas boas, acima de 60, quantas abaixo, "verificar" e "perguntar"). Se avisar de avaliação ignorada (JSON com erro), apague esse `vagas/avaliacao/<vaga>.json` e volte ao passo 1 só para ela.
 
 ## 3. Perguntas (script)
 

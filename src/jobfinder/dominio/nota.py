@@ -1,4 +1,4 @@
-"""Nota de aderência A–D (seção 10 do plano) e requisitos incertos (seção 10.1).
+"""Nota de aderência de 0 a 100 (seção 10 do plano; boa = acima de 60) e requisitos incertos (seção 10.1).
 
 A IA (agente leitor-vagas) só devolve dados simples, gravados em vagas/avaliacao/<vaga>.json:
 requisitos (tem / não tem / incerto), nota do cargo (0 a 30), o que a vaga exige só no texto
@@ -38,7 +38,9 @@ SALARIO_SEM_INFORMACAO = 7
 EMPRESA_IDENTIFICADA = 15
 PESO_OBRIGATORIO = 2
 PESO_DESEJAVEL = 1
-LETRAS: tuple[tuple[int, str], ...] = ((80, "A"), (65, "B"), (50, "C"), (0, "D"))
+# Decisão do usuário (2026-12-16): nota de 0 a 100 (cargo 30 + requisitos 30 + salário 15 + empresa 15 +
+# clareza 10); boa (segue para a candidatura) = acima de 60.
+NOTA_BOA = 60
 STATUS_PERGUNTAR = "perguntar"
 MAXIMO_DE_REQUISITOS = 40
 MAXIMO_DE_LETRAS = 300
@@ -364,7 +366,7 @@ class Nota:
 
     vaga: Vaga
     pontos: Pontos | None  # None = sem nota (falta resposta da pessoa ou a vaga foi descartada)
-    letra: str
+    valor: int | None  # a nota, de 0 a 100 (pode ser menor que pontos.total, ver calcular_nota)
     descarte: tuple[str, ...] = ()
     alertas: tuple[str, ...] = ()
     incertos: tuple[Requisito, ...] = ()
@@ -377,9 +379,10 @@ class Nota:
             return STATUS_PERGUNTAR
         return "verificar" if self.alertas else "novo"
 
-
-def letra_de(pontos: int) -> str:
-    return next(letra for minimo, letra in LETRAS if pontos >= minimo)
+    @property
+    def boa(self) -> bool:
+        """Nota acima de 60: a vaga segue para a candidatura."""
+        return self.valor is not None and self.valor > NOTA_BOA and not self.descarte
 
 
 def _nivel_de_idioma(nivel: str) -> int:
@@ -474,9 +477,9 @@ def calcular_nota(filtro: Avaliacao, ia: AvaliacaoIA, perfil: Mapping[str, Any],
         alertas.append(f"pede {', '.join(faltam)}, que a pessoa disse não ter")
     incertos = tuple(r for r, s in situacoes if s == "incerto")
     if descarte:
-        return Nota(vaga, None, "", tuple(descarte), tuple(alertas))
+        return Nota(vaga, None, None, tuple(descarte), tuple(alertas))
     if incertos:
-        return Nota(vaga, None, "", (), tuple(alertas), incertos)
+        return Nota(vaga, None, None, (), tuple(alertas), incertos)
     pontos = Pontos(
         cargo=ia.cargo,
         requisitos=_pontos_de_requisitos(situacoes),
@@ -486,18 +489,16 @@ def calcular_nota(filtro: Avaliacao, ia: AvaliacaoIA, perfil: Mapping[str, Any],
         else 0,
         clareza=clareza(vaga),
     )
-    letra = letra_de(pontos.total)
+    valor = pontos.total
     obrigatorios = [s for r, s in situacoes if r.obrigatorio]
-    if obrigatorios and len(faltam) * 2 >= len(obrigatorios) and letra in {"A", "B"}:
+    if obrigatorios and len(faltam) * 2 >= len(obrigatorios) and valor > NOTA_BOA:
         # decisão do usuário (2026-12-16): sem metade ou mais dos obrigatórios, a chance é pequena
-        letra = "C"
+        valor = NOTA_BOA
         alertas.append(
-            f"não tem {len(faltam)} de {len(obrigatorios)} requisitos obrigatórios: nota limitada a C"
+            f"não tem {len(faltam)} de {len(obrigatorios)} requisitos obrigatórios: "
+            f"nota limitada a {NOTA_BOA} (não conta como boa)"
         )
-    if letra == "A" and alertas:
-        letra = "B"  # vaga com algo para conferir nunca recebe A
-        alertas.append("nota limitada a B enquanto houver algo para conferir")
-    return Nota(vaga, pontos, letra, (), tuple(alertas))
+    return Nota(vaga, pontos, valor, (), tuple(alertas))
 
 
 # ---- perguntas agrupadas -------------------------------------------------------------------------------

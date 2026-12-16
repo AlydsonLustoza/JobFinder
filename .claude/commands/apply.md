@@ -1,6 +1,6 @@
 ---
-description: Prepara a candidatura a vagas A ou B - currículo ajustado e mensagem (IA redator), conferência por script, confirmações com a pessoa, revisão opcional e DOCX
-argument-hint: "[códigos das vagas ou \"ab\" (opcional)]"
+description: Prepara a candidatura a vagas boas (nota acima de 60) - currículo ajustado e mensagem (IA redator), conferência por script, confirmações com a pessoa, revisão opcional e DOCX
+argument-hint: "[códigos das vagas ou \"boas\" (opcional)]"
 ---
 
 Execute o /apply do JobFinder seguindo as regras do `CLAUDE.md`. A IA (redator) só escreve `corpo.md` (a parte do currículo que muda por vaga) e `mensagem.md`; preparar, montar o currículo, conferir, perguntar e gerar o DOCX é do script. **Nada é enviado**: a pessoa revisa e envia sozinha.
@@ -12,9 +12,9 @@ Execute o /apply do JobFinder seguindo as regras do `CLAUDE.md`. A IA (redator) 
 
 ## 1. Escolher e preparar (script + pessoa)
 
-- `$ARGUMENTS` vazio: rode `python jf.py preparar` (vagas A e B com o código) e pergunte quais a pessoa quer. Não escolha por ela. Sem vagas A ou B: sugira o `/triar` e pare.
-- `$ARGUMENTS` = `ab`: todas as A e B (`--ab`). Com códigos: só essas.
-- Rode `python jf.py preparar <código> [...]` (ou `--ab`) e anote a pasta de cada candidatura.
+- `$ARGUMENTS` vazio: rode `python jf.py preparar` (vagas boas, nota acima de 60, com o código) e pergunte quais a pessoa quer. Não escolha por ela. Sem vagas boas: sugira o `/triar` e pare.
+- `$ARGUMENTS` = `boas`: todas as boas (`--boas`). Com códigos: só essas.
+- Rode `python jf.py preparar <código> [...]` (ou `--boas`) e anote a pasta de cada candidatura.
 
 ## 2. Escrever (IA redator, rodada 1)
 

@@ -63,7 +63,8 @@ janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro 
 para pelo pela pelos pelas como com sem desde durante tambem alem assim este esta esse essa estes estas
 nesse nessa neste nesta isso aqui onde quando muito muita mais menos sempre ainda entre sobre ate apos antes
 cada todo toda todos todas outro outra outros outras qual quais porque pois porem contudo entao
-uso usei fiz fez fui sou assunto
+uso usei usou usava usa fiz fez faz fui foi era sou assunto tem tinha teve possui
+criou criei trabalhou trabalhei atuou atuei ajudou ajudei cuidou cuidei organizou organizei participou
 nome linguagem linguagens framework frameworks biblioteca bibliotecas versionamento ambiente metodo metodos
 metodologia metodologias codigo tecnologia tecnologias
 esses essas aquele aquela aqueles aquelas nosso nossa nossos nossas ele ela eles elas me lhe

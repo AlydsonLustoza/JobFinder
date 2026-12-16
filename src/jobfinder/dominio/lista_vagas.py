@@ -136,7 +136,7 @@ def montar_lista(
     - vaga descartada sai da lista (vai para descartadas.csv), a menos que a pessoa já tenha
       escrito um status nela (ex.: "candidatado"): aí fica, com o motivo em Alertas;
     - vaga que passou fica com o status "novo", ou "verificar" se tiver alertas;
-    - vaga lida pela IA (``notas``: link -> (letra, status)) recebe a letra na coluna Nota e o status
+    - vaga lida pela IA (``notas``: link -> (nota de 0 a 100, status)) recebe a nota na coluna Nota e o status
       do script ("novo", "verificar" ou "perguntar");
     - status escrito pela pessoa e Observações nunca são trocados;
     - linha antiga cuja vaga não está mais guardada (ex.: coletada há mais de 60 dias) sai,

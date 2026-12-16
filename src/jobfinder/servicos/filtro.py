@@ -58,8 +58,9 @@ class ResultadoFiltro:
     def contar(self, situacao: str) -> int:
         return sum(1 for a in self.avaliacoes if a.situacao == situacao)
 
-    def letras(self) -> Counter[str]:
-        return Counter(n.letra for n in self.notas if n.letra)
+    def faixas(self) -> Counter[str]:
+        """Quantas vagas com nota são boas (acima de 60) e quantas não."""
+        return Counter("boas" if n.boa else "abaixo" for n in self.notas if n.valor is not None)
 
     def perguntar(self) -> int:
         return sum(1 for n in self.notas if n.status == "perguntar")
@@ -178,11 +179,15 @@ def filtrar(
     municipios: Municipios = SEM_MUNICIPIOS,
     respondidos: Mapping[str, Any] | None = None,
 ) -> ResultadoFiltro:
-    """Aplica os filtros objetivos a todas as vagas guardadas e, nas que a IA já leu, a nota (A a D).
+    """Aplica os filtros objetivos a todas as vagas guardadas e, nas que a IA já leu, a nota (0 a 100).
     Grava candidatas.json, descartadas.csv, perguntas.md e vagas.csv (preservando o que a pessoa
     escreveu). ``respondidos`` é o conteúdo de entrada/requisitos.yml."""
     avaliacoes, repetidas, resultado = _avaliar_tudo(armazem, perfil, hoje, municipios, respondidos or {})
-    notas = {n.vaga.link: (n.letra, n.status) for n in resultado.notas if not n.descarte}
+    notas = {
+        n.vaga.link: ("" if n.valor is None else str(n.valor), n.status)
+        for n in resultado.notas
+        if not n.descarte
+    }
 
     armazem.gravar_descartadas(linhas_descartadas(avaliacoes, repetidas))
     linhas, novas = montar_lista(armazem.ler_lista(), avaliacoes, hoje, notas)

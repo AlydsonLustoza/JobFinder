@@ -62,13 +62,13 @@ def test_situacao_das_vagas_e_candidaturas(ambiente: Ambiente) -> None:  # noqa:
     situacao, pendencias = levantar(ambiente)
     assert armazem.lista == [] and armazem.perguntas == ""  # nada foi gravado
     assert situacao.tem_curriculo_base and not situacao.tem_analise and not situacao.tem_vagas
-    assert situacao.ab_sem_candidatura == 1 and situacao.candidaturas == ()
+    assert situacao.boas_sem_candidatura == 1 and situacao.candidaturas == ()
     assert pendencias.requisitos == (Requisito("SAP", 1, True),)
     assert guia.levantar(repo, pessoa, None, HOJE)[1].requisitos == ()
 
     dados = preparar(ambiente)
     situacao, _ = levantar(ambiente)
-    assert situacao.ab_sem_candidatura == 0
+    assert situacao.boas_sem_candidatura == 0
     (estado,) = situacao.candidaturas
     assert (estado.codigo, estado.tem_textos, estado.conferencia) == (CODIGO, False, "")
 
@@ -140,6 +140,7 @@ def test_perguntas_do_setup_e_interrupcao(tmp_path: Path) -> None:
     assert situacao.tem_analise and situacao.base == "perguntar"
     assert pendencias.perfilador == ((1, "Onde você trabalhou em 2023?"), (2, "Usou Excel?"))
     assert pendencias.base == ("Power BI", "SAP")
+    assert pendencias.linhas == {"Power BI": "x", "SAP": "y"}  # mostradas junto com a pergunta
 
     # a pessoa responde a primeira e para (fim da entrada): a resposta já dada fica gravada
     feito = perguntar(amb, pendencias, Conversa("Na loja X, de março a dezembro"))

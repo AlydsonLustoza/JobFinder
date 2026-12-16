@@ -104,9 +104,16 @@ def _problema(p: ProblemaPortugues) -> str:
     return f'({p.onde}): {p.mensagem} Trecho: "{p.trecho}"{sugestao}'
 
 
-def assinatura(curriculo: str, mensagem: str) -> str:
-    """Impressão digital dos dois textos: o `jf.py docx` avisa se mudaram depois da conferência."""
-    return hashlib.sha256(f"{curriculo}\x00{mensagem}".encode()).hexdigest()[:16]
+def dados_conferidos(dados: DadosDaCandidatura) -> str:
+    """O que a conferência usa da vaga (empresa, cargo, palavra-chave): se mudar (ex.: `preparar` de
+    novo com o nome da empresa corrigido), a conferência fica desatualizada."""
+    return "\x00".join((dados.vaga.empresa, dados.cargo_curto, dados.palavra_principal))
+
+
+def assinatura(curriculo: str, mensagem: str, vaga: str = "") -> str:
+    """Impressão digital dos textos e dos dados da vaga: o `jf.py docx` e o guia avisam se mudaram
+    depois da conferência."""
+    return hashlib.sha256(f"{curriculo}\x00{mensagem}\x00{vaga}".encode()).hexdigest()[:16]
 
 
 def _contem(texto: str, frase: str) -> bool:
@@ -259,7 +266,7 @@ def conferir_textos(
         portugues=[p for p in relevantes if p.categoria in CATEGORIAS_DE_ERRO],
         sugestoes=[p for p in relevantes if p.categoria not in CATEGORIAS_DE_ERRO],
         portugues_erro=portugues_erro,
-        assinatura=assinatura(curriculo, mensagem),
+        assinatura=assinatura(curriculo, mensagem, dados_conferidos(dados)),
         titulos_trocados=tuple(titulos_trocados(curriculo, curriculo_base)),
     )
 

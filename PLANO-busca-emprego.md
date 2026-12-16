@@ -10,7 +10,7 @@ Nenhum filtro é fixo: tipo de contrato, modalidade, nível, idiomas e salário 
 |---|---|---|
 | 1. Base | concluída em 2026-12-15: cadastro, currículo (DOCX, PDF, MD, TXT), formulário, preferências, `/setup` e perfilador | — |
 | 2. Busca | concluída em 2026-12-15: `buscar` (Gupy e 99jobs), `filtrar`, `link`; conferência de 20 vagas feita pelo usuário. Melhorada em 2026-12-16: Gupy pelo endereço de dados (100 vagas por pedido) e por estado; 99jobs com os filtros do site (estado, cidades, nível, PcD); salário por hora/dia/ano, confidencial pelo endereço, vaga republicada | testar as buscas novas com uma pessoa |
-| 3. Leitura e nota | implementada: leitor-vagas, `triar`, `nota`, `responder`, `/triar` | conferência manual das vagas A e B (meta: 80% certas, nenhum golpe) |
+| 3. Leitura e nota | implementada: leitor-vagas, `triar`, `nota`, `responder`, `/triar` | conferência manual das vagas boas, nota acima de 60 (meta: 80% certas, nenhum golpe) |
 | 4. Candidatura | implementada: `preparar`, `conferir`, `confirmar`, `docx`, redator, revisor, `/apply`; teste completo com 10 candidaturas de pessoas fictícias. Em 2026-12-16: partes fixas do currículo pelo script (redator escreve só `corpo.md`), contato obrigatório, nova ordem das seções, reprovação de cargo trocado | conferência manual dos 10 primeiros currículos gerados; primeiro `/apply` real com o redator escrevendo só o `corpo.md` |
 | 5. Rotina | em andamento (2026-12-16): `enviada`, `retorno`, `pendentes` (refaz `acompanhamento.md`) e `followup` (modelo fixo, sem IA) | `/interview`, mais fontes, busca diária agendada no Windows |
 | 6. Login | — | a decidir (seção 11) |
@@ -59,9 +59,9 @@ Quem conduz é o script (2026-12-16): `jf.py guia` diz em que ponto a pessoa est
     jf.py filtrar             (script) deduplica e aplica os filtros objetivos
     /triar → leitor-vagas     (IA) só as candidatas: requisitos tem / não tem / incerto,
                                    cargo → vagas/avaliacao/<vaga>.json
-    jf.py nota                (script) nota A–D → vagas.csv + perguntas.md
+    jf.py nota                (script) nota 0 a 100 → vagas.csv + perguntas.md
 [3b] Requisitos incertos → jf.py perguntas (no terminal; ou responder pelo chat) → nota refeita
-[4] Pessoa escolhe as vagas (ou "todas A e B")
+[4] Pessoa escolhe as vagas (ou "todas as boas", nota acima de 60)
 [5] jf.py preparar <vaga>     (script) pasta da candidatura, vaga.md e vaga.json
     /apply → redator          (IA) corpo.md (só o que muda por vaga) e mensagem.md
     jf.py conferir <vaga>     (script) monta curriculo.md (partes fixas + corpo.md), trava contra invenção e checagens fixas
@@ -244,7 +244,7 @@ Valem só quando a informação é certa; requisito que não se sabe se a pessoa
 
 A ordem da escolaridade segue `modelos/perfil-modelo.yml`. Vaga só comissionada ou "cooperada" conta como autônomo. "Forma remota" de uma tarefa não é modalidade; só "forma de trabalho" é.
 
-## 10. Nota de aderência (A a D)
+## 10. Nota de aderência (0 a 100)
 
 Calculada pelo script (`jf.py nota`):
 
@@ -256,10 +256,10 @@ Calculada pelo script (`jf.py nota`):
 | Empresa identificada | 15 | script (nome no campo do site, sem "não divulgada") e IA (o texto não esconde quem contrata); se um dos dois disser que não, 0 |
 | Clareza da vaga | 10 | script (2026-12-16): 10 × itens explicados ÷ 7 (tarefas, requisitos, horário, benefícios, salário, local, contrato), pelos campos do site ou pelo texto |
 
-A = 80+, B = 65–79, C = 50–64, D = abaixo de 50. Só A e B seguem para a candidatura.
-- Vaga "verificar" nunca recebe A.
+A nota é a soma, de 0 a 100. **Boa = acima de 60**: só as vagas boas seguem para a candidatura (decisão do usuário, 2026-12-16; antes eram letras A a D, e só A e B seguiam).
+- Vaga "verificar" mantém a nota, com o motivo em Alertas para a pessoa conferir.
 - Requisito obrigatório que a pessoa não tem só baixa a nota e vira alerta.
-- Sem metade ou mais dos requisitos obrigatórios: no máximo C, com o alerta "não tem X de Y requisitos obrigatórios" (2026-12-16).
+- Sem metade ou mais dos requisitos obrigatórios: nota limitada a 60 (não conta como boa), com o alerta "não tem X de Y requisitos obrigatórios" (2026-12-16).
 - A nota descarta a vaga quando a leitura da IA mostra modalidade não aceita (ex.: site diz remoto, texto mostra híbrido).
 
 ### 10.1 Requisitos incertos

@@ -52,6 +52,7 @@ class Pendencias:
     candidaturas: dict[str, tuple[str, ...]] = field(default_factory=dict)  # dado -> códigos das vagas
     analise: str = ""  # assinatura das perguntas atuais do perfilador (ver ``PerguntasFeitas``)
     lacunas: tuple[str, ...] = ()  # pendências do perfil (o que falta saber), ainda não perguntadas
+    linhas: dict[str, str] = field(default_factory=dict)  # dado sem origem -> linha onde aparece
 
     def total(self) -> int:
         return (
@@ -91,7 +92,7 @@ class Situacao:
     base: BaseConferida = ""  # conferência do currículo base
     tem_vagas: bool = False
     esperando_leitura: int = 0  # vagas que passaram no filtro e a IA ainda não leu
-    ab_sem_candidatura: int = 0
+    boas_sem_candidatura: int = 0
     candidaturas: tuple[EstadoDaCandidatura, ...] = ()
     dias_para_followup: int = 7
 
@@ -216,11 +217,12 @@ def proximos_passos(s: Situacao, p: Pendencias) -> list[Passo]:
         passos.append(Passo("ia", f"o leitor-vagas lê {s.esperando_leitura} vaga(s) nova(s)", "/triar"))
     if p.requisitos or p.candidaturas:
         passos.append(_PERGUNTAR)
-    if s.ab_sem_candidatura:
+    if s.boas_sem_candidatura:
         passos.append(
             Passo(
                 "voce",
-                f"{s.ab_sem_candidatura} vaga(s) A ou B sem candidatura: escolha quais e prepare",
+                f"{s.boas_sem_candidatura} vaga(s) boa(s) (nota acima de 60) sem candidatura: "
+                "escolha quais e prepare",
                 "/apply",
             )
         )
@@ -235,6 +237,7 @@ def proximos_passos(s: Situacao, p: Pendencias) -> list[Passo]:
 _TITULO = re.compile(r"^#{1,6}\s+(.*)$")
 _NUMERADA = re.compile(r"^\s*\*{0,2}(\d+)[.)]\*{0,2}\s+(.+)$")
 _ENTRE_ASPAS = re.compile(r'^- "(.+?)"(?: \(|\. Linha:)')
+_COM_LINHA = re.compile(r'^- "(.+?)".*?Linha: (.+)$')
 _RESPONDIDO = re.compile(r"^- (.+?): (?:sim|não|nao)\b", re.IGNORECASE)
 
 
@@ -262,6 +265,15 @@ def perguntas_da_analise(analise: str) -> list[str]:
 def itens_entre_aspas(texto: str, titulo: str) -> list[str]:
     """Os dados listados como `- "dado" ...` na seção ``titulo`` de uma conferência."""
     return [m.group(1) for linha in _linhas_da_secao(texto, titulo) if (m := _ENTRE_ASPAS.match(linha))]
+
+
+def linhas_dos_itens(texto: str, titulo: str) -> dict[str, str]:
+    """Dado -> a linha do texto onde ele aparece (para a pessoa entender a pergunta)."""
+    return {
+        m.group(1): m.group(2).strip()
+        for linha in _linhas_da_secao(texto, titulo)
+        if (m := _COM_LINHA.match(linha))
+    }
 
 
 def ja_respondidos(respostas: str) -> set[str]:

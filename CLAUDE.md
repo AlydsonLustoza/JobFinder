@@ -25,7 +25,7 @@ Prioridade: código claro e testado, depois seguro, e só então otimizar o que 
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict`, `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 564 testes, 98%).
+- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 571 testes, 98%).
 - Mensagens pela biblioteca `logging`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; stack trace só com `--debug`.
 - Ambiente isolado com `uv` (`.venv`), dependências fixadas em `uv.lock`.
 
@@ -51,7 +51,7 @@ python -m uv run pip-audit
 
 ## Situação atual (2026-12-16)
 
-- Fases 1 (Base) e 2 (Busca) concluídas. Fases 3 (leitura e nota) e 4 (candidatura) implementadas; faltam as conferências manuais (vagas A e B; 10 primeiros currículos). Fase 5: `enviada`, `retorno`, `pendentes` e `followup` prontos (script); falta `/interview`.
+- Fases 1 (Base) e 2 (Busca) concluídas. Fases 3 (leitura e nota) e 4 (candidatura) implementadas; faltam as conferências manuais (vagas boas; 10 primeiros currículos). Fase 5: `enviada`, `retorno`, `pendentes` e `followup` prontos (script); falta `/interview`.
 - Nenhuma pessoa cadastrada. As fictícias foram removidas em 2026-12-16; o teste com uma pessoa real (2026-12-15 e 16, considerado falha) foi encerrado e a pasta dela enviada para a Lixeira em 2026-12-16. Diagnóstico na seção 0 do plano.
 - Ajuste temporário ativo: limite de uma busca por dia desligado (ver Regras fixas).
 
@@ -74,9 +74,9 @@ python -m uv run pip-audit
 - **TEMPORÁRIO (desde 2026-12-15): limite de uma busca por dia desligado** (`limite_diario = false` em `[tool.jobfinder]` do `pyproject.toml`); o `jf.py buscar` avisa toda vez. **Religar antes de usar com pessoas reais.**
 - Pessoas fictícias de teste: todos os dados inventados e marcados como fictícios; nunca usar os dados delas para outra pessoa.
 - Registrar a fonte (URL) e a data de coleta de cada vaga.
-- Vaga ambígua (ex.: "remoto" só no título) fica "verificar" e nunca recebe nota A.
+- Vaga ambígua (ex.: "remoto" só no título) fica "verificar", com o motivo em Alertas.
 - **Requisito incerto: perguntar antes de julgar.** O que a vaga pede e não está no currículo base, nas respostas nem no perfil não descarta nem baixa a nota: a vaga fica "perguntar", e o `jf.py perguntas` (no terminal da pessoa; pelo chat, o agente principal) faz uma pergunta por requisito, agrupando as vagas. Não vale para `requisitos_que_nao_tem`.
-- Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; curso de formação pedido pela vaga é comparado pelo script com o curso do perfil (outro curso = "não tem"); nível igual ou maior atende ao pedido; sem metade dos requisitos obrigatórios, no máximo nota C; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não é PcD; quem pede vagas afirmativas (`vagas_afirmativas`) recebe só vagas abertas a PcD; currículo sem limite de páginas, DOCX em Times New Roman.
+- Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; curso de formação pedido pela vaga é comparado pelo script com o curso do perfil (outro curso = "não tem"); nível igual ou maior atende ao pedido; nota de 0 a 100, boa = acima de 60 (só as boas seguem para a candidatura); sem metade dos requisitos obrigatórios, nota limitada a 60; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não é PcD; quem pede vagas afirmativas (`vagas_afirmativas`) recebe só vagas abertas a PcD; currículo sem limite de páginas, DOCX em Times New Roman.
 - Correção de português: LanguageTool local (`language_tool_python`, `pt-BR`, Java no PATH ou `JAVA_HOME`). Nunca o serviço online.
 
 ## Arquivos de cada pessoa (`pessoas/<id>/`) e quem escreve neles
@@ -121,9 +121,9 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 | `filtrar` | deduplica e aplica os filtros de novo (ex.: depois de mudar o perfil) |
 | `link <endereço>` | lê a página de uma vaga achada pela pessoa e filtra |
 | `triar` | prepara as vagas que o leitor-vagas ainda não leu, em lotes de 20 |
-| `nota` | nota A–D, status no `vagas.csv` e perguntas em `perguntas.md` |
+| `nota` | nota de 0 a 100 (boa = acima de 60), status no `vagas.csv` e perguntas em `perguntas.md` |
 | `responder "<requisito>" sim\|nao [detalhes]` | grava a resposta da pessoa; a nota é refeita sem IA |
-| `preparar [<código> ...] [--ab] [--forcar]` | sem código: lista as vagas A e B; com código: cria a pasta da candidatura (só A ou B, salvo `--forcar`) |
+| `preparar [<código> ...] [--boas] [--forcar]` | sem código: lista as vagas boas (nota acima de 60); com código: cria a pasta da candidatura (só as boas, salvo `--forcar`) |
 | `conferir <código>` | monta o `curriculo.md` (partes fixas + `corpo.md`); trava contra invenção, cargo trocado na experiência, empresa e cargo, palavra-chave, português → `conferencia.md`; corrige sozinho erro de acento com uma só correção |
 | `confirmar "<dado>" sim\|nao [detalhes] [--vaga <código>]` | grava a resposta sobre um dado sem origem; "não" com `--vaga` já tira o dado dos itens curtos de lista do currículo |
 | `docx <código>` | gera `curriculo.docx`; avisa se o texto não foi aprovado ou mudou depois da conferência |
@@ -138,5 +138,5 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 - **Quem conduz é o script** (2026-12-16): `guia` diz o próximo passo e `perguntas` faz as perguntas à pessoa. Os comandos de IA só chamam os agentes quando o guia pede; perguntar pelo chat (`responder`, `confirmar`) fica para quando a pessoa preferir.
 - `/setup [id]`: segue o `guia`: formulário (`curriculo`, `formulario`, `preferencias`) → perfilador (análise) → `perguntas` → perfilador (geração) → `preferencias` de novo → `conferir-base` → `perguntas` → `validar` e `resumo`.
 - `/triar`: `triar` → leitor-vagas por lote → `nota` → `perguntas` (a pessoa, no terminal) → `guia`.
-- `/apply [códigos|ab]`: escolha das vagas → `preparar` → redator (até 5 ao mesmo tempo) → `conferir` → `perguntas` → `conferir` → redator rodada 2 (máximo 2 rodadas) → revisor (opcional) → `docx` → `guia`.
+- `/apply [códigos|boas]`: escolha das vagas → `preparar` → redator (até 5 ao mesmo tempo) → `conferir` → `perguntas` → `conferir` → redator rodada 2 (máximo 2 rodadas) → revisor (opcional) → `docx` → `guia`.
 - `/interview`: fase 5, ainda não implementado. O follow-up é por script (`followup`), sem IA. A busca (`buscar`, `filtrar`, `link`) é por script, sem comando de IA.

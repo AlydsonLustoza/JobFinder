@@ -152,6 +152,7 @@ def test_comentarios_e_palavras_comuns_sao_ignorados() -> None:
         "Linguagens: Planilha. Frameworks e bibliotecas: Planilha.",
         "Versionamento: Planilha. Ambiente: Planilha. Métodos de trabalho: Planilha.",
         "Fez a planilha. Código na planilha.",
+        "Tem a planilha. Usou a planilha. Organizou a planilha.",
     ],
 )
 def test_palavra_comum_no_inicio_da_frase_nao_e_dado(linha: str) -> None:

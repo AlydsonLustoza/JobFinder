@@ -3,13 +3,12 @@ gravar as confirmações da pessoa e gerar o DOCX. A IA (redator) só escreve co
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
 from jobfinder.contratos import ArmazemDeVagas, Corretor, EscritorDeDocx, RepositorioPessoas
 from jobfinder.dominio.candidatura import (
-    LETRAS_PARA_CANDIDATURA,
     PASTA_CANDIDATURAS,
     DadosDaCandidatura,
     ler_dados,
@@ -25,6 +24,7 @@ from jobfinder.dominio.conferencia import (
     conferir_textos,
     contar_reprovadas,
     correcoes_seguras,
+    dados_conferidos,
     ler_conferencia,
     ler_reprovadas,
     texto_da_conferencia,
@@ -34,7 +34,7 @@ from jobfinder.dominio.curriculo_fixo import montar_curriculo, partes_fixas
 from jobfinder.dominio.curriculo_md import ler_markdown, texto_simples
 from jobfinder.dominio.erros import CorretorIndisponivel, EntradaInvalida
 from jobfinder.dominio.formulario import bloco_de_respostas
-from jobfinder.dominio.guia import itens_entre_aspas
+from jobfinder.dominio.guia import itens_entre_aspas, linhas_dos_itens
 from jobfinder.dominio.nota import Nota, ler_avaliacao, nome_do_arquivo, saberes_de
 from jobfinder.dominio.origem import montar_origens
 from jobfinder.dominio.pessoa import Pessoa
@@ -54,18 +54,18 @@ class VagaParaCandidatura:
     pasta: str  # pasta da candidatura, se já foi preparada
 
 
-def _ordem(nota: Nota) -> tuple[str, str]:
-    return (nota.letra or "Z", nota.vaga.titulo.lower())
+def _ordem(nota: Nota) -> tuple[int, str]:
+    return (-(nota.valor or 0), nota.vaga.titulo.lower())
 
 
 def vagas_para_candidatura(
     repo: RepositorioPessoas, pessoa: Pessoa, notas: Sequence[Nota]
 ) -> list[VagaParaCandidatura]:
-    """Vagas com nota A ou B, A primeiro, dizendo quais já têm pasta de candidatura."""
+    """Vagas boas (nota acima de 60), a maior nota primeiro, dizendo quais já têm pasta de candidatura."""
     pastas = repo.pastas(pessoa, PASTA_CANDIDATURAS)
     saida: list[VagaParaCandidatura] = []
     for nota in sorted(notas, key=_ordem):
-        if nota.letra in LETRAS_PARA_CANDIDATURA and not nota.descarte:
+        if nota.boa:
             codigo = nome_do_arquivo(nota.vaga.id)
             pasta = next((p for p in pastas if p == codigo or p.endswith(f"-{codigo}")), "")
             saida.append(VagaParaCandidatura(codigo, nota, pasta))
@@ -79,7 +79,7 @@ def _achar_nota(notas: Sequence[Nota], alvo: str) -> Nota:
             return nota
     raise EntradaInvalida(
         f"Vaga não encontrada entre as vagas lidas pela IA: {alvo!r}. "
-        "Veja os códigos das vagas A e B com: python jf.py preparar"
+        "Veja os códigos das vagas boas (nota acima de 60) com: python jf.py preparar"
     )
 
 
@@ -96,14 +96,16 @@ def preparar(
     forcar: bool = False,
 ) -> DadosDaCandidatura:
     """Cria candidaturas/<pasta>/ com vaga.md (para o redator) e vaga.json (para os scripts).
-    Só vagas A ou B, a menos que ``forcar``. Nunca apaga o que o redator já escreveu."""
+    Só vagas boas (nota acima de 60), a menos que ``forcar``. Nunca apaga o que o redator já escreveu."""
     nota = _achar_nota(notas, alvo)
     if nota.descarte:
         raise EntradaInvalida("Essa vaga foi descartada pelos filtros: " + "; ".join(nota.descarte))
-    if nota.letra not in LETRAS_PARA_CANDIDATURA and not forcar:
-        situacao = f"nota {nota.letra}" if nota.letra else f"sem nota (status '{nota.status}')"
+    if not nota.boa and not forcar:
+        situacao = (
+            f"com nota {nota.valor}" if nota.valor is not None else f"sem nota (status '{nota.status}')"
+        )
         raise EntradaInvalida(
-            f"A vaga está {situacao}. Só vagas A e B seguem para a candidatura. "
+            f"A vaga está {situacao}. Só vagas com nota acima de 60 seguem para a candidatura. "
             "Se a pessoa quiser mesmo assim, use: python jf.py preparar <código> --forcar"
         )
     codigo = nome_do_arquivo(nota.vaga.id)
@@ -185,6 +187,7 @@ class EstadoDaConferencia:
     situacao: str  # "" = não conferido; "desatualizada" = o texto mudou depois (ou não dá para montar)
     a_confirmar: list[str]
     reprovadas: int  # versões do texto já reprovadas (rodadas do redator)
+    linhas: dict[str, str] = field(default_factory=dict)  # dado a confirmar -> linha onde aparece
 
 
 def estado_da_conferencia(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) -> EstadoDaConferencia:
@@ -197,11 +200,17 @@ def estado_da_conferencia(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) 
     reprovadas = ler_reprovadas(conferencia)
     try:
         curriculo, _ = _curriculo_montado(repo, pessoa, base)
+        vaga = dados_conferidos(ler_candidatura(repo, pessoa, pasta))
     except EntradaInvalida:
         return EstadoDaConferencia("desatualizada", [], reprovadas)
-    if marca != assinatura(curriculo, repo.ler_texto(pessoa, f"{base}/{MENSAGEM_MD}") or ""):
+    if marca != assinatura(curriculo, repo.ler_texto(pessoa, f"{base}/{MENSAGEM_MD}") or "", vaga):
         return EstadoDaConferencia("desatualizada", [], reprovadas)
-    return EstadoDaConferencia(situacao, itens_entre_aspas(conferencia, TITULO_CONFIRMAR), reprovadas)
+    return EstadoDaConferencia(
+        situacao,
+        itens_entre_aspas(conferencia, TITULO_CONFIRMAR),
+        reprovadas,
+        linhas_dos_itens(conferencia, TITULO_CONFIRMAR),
+    )
 
 
 def tem_textos(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) -> bool:
@@ -338,9 +347,10 @@ def gerar_docx(
         avisos.append("o texto ainda não passou pela conferência (python jf.py conferir)")
     else:
         situacao, marca = ler_conferencia(conferencia)
-        if marca != assinatura(curriculo, mensagem):
+        if marca != assinatura(curriculo, mensagem, dados_conferidos(ler_candidatura(repo, pessoa, pasta))):
             avisos.append(
-                "o currículo ou a mensagem mudou depois da conferência: rode python jf.py conferir de novo"
+                "o currículo, a mensagem ou os dados da vaga mudaram depois da conferência: "
+                "rode python jf.py conferir de novo"
             )
         elif situacao != "aprovado":
             avisos.append(f"a conferência não aprovou o texto (situação: {situacao}); veja conferencia.md")

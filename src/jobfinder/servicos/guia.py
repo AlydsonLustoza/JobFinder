@@ -23,6 +23,7 @@ from jobfinder.dominio.guia import (
     assinatura_da_analise,
     itens_entre_aspas,
     ja_respondidos,
+    linhas_dos_itens,
     perfilador_pendentes,
     perguntas_da_analise,
 )
@@ -62,8 +63,10 @@ def _requisitos(resultado: ResultadoFiltro | None) -> tuple[Requisito, ...]:
 
 
 def _candidaturas(
-    repo: RepositorioPessoas, pessoa: Pessoa, hoje: date, feitos: set[str]
+    repo: RepositorioPessoas, pessoa: Pessoa, hoje: date, feitos: set[str], linhas: dict[str, str]
 ) -> tuple[list[EstadoDaCandidatura], dict[str, tuple[str, ...]]]:
+    """Estado de cada candidatura e os dados a confirmar (dado -> vagas). Grava em ``linhas`` a linha
+    onde cada dado aparece."""
     estados: list[EstadoDaCandidatura] = []
     perguntas: dict[str, tuple[str, ...]] = {}
     for c in acompanhamento.ler_todas(repo, pessoa):
@@ -74,6 +77,8 @@ def _candidaturas(
         faltam = [i for i in itens if normalizar(i) not in feitos] if com_itens else []
         for item in faltam:
             perguntas[item] = (*perguntas.get(item, ()), c.codigo)
+            if item in estado.linhas:
+                linhas.setdefault(item, estado.linhas[item])
         situacao = cast(Conferida, conferencia) if conferencia in get_args(Conferida) else "desatualizada"
         estados.append(
             EstadoDaCandidatura(
@@ -105,10 +110,10 @@ def levantar(
     feitas = ler_feitas(repo, pessoa)
     perguntas = perguntas_da_analise(analise or "")
     perfilador = perfilador_pendentes(perguntas, feitas, respostas)
-    base, base_faltam = _conferencia_base(
-        repo.ler_texto(pessoa, setup.CONFERENCIA_BASE), feitos | feitas.base_puladas
-    )
-    estados, a_confirmar = _candidaturas(repo, pessoa, hoje, feitos)
+    texto_base = repo.ler_texto(pessoa, setup.CONFERENCIA_BASE)
+    base, base_faltam = _conferencia_base(texto_base, feitos | feitas.base_puladas)
+    linhas = linhas_dos_itens(texto_base or "", TITULO_SEM_ORIGEM)
+    estados, a_confirmar = _candidaturas(repo, pessoa, hoje, feitos, linhas)
     prontas = candidatura.vagas_para_candidatura(repo, pessoa, resultado.notas) if resultado else []
     situacao = Situacao(
         tem_curriculo=bool(repo.curriculos(pessoa)) or repo.existe(pessoa, "entrada/curriculo.txt"),
@@ -119,7 +124,7 @@ def levantar(
         base=base,
         tem_vagas=repo.existe(pessoa, "vagas/vagas.csv"),
         esperando_leitura=len(resultado.sem_leitura) if resultado else 0,
-        ab_sem_candidatura=sum(1 for v in prontas if not v.pasta),
+        boas_sem_candidatura=sum(1 for v in prontas if not v.pasta),
         candidaturas=tuple(estados),
         dias_para_followup=dias,
     )
@@ -134,6 +139,7 @@ def levantar(
         a_confirmar,
         assinatura_da_analise(perguntas),
         lacunas,
+        linhas,
     )
     return situacao, pendencias
 
@@ -259,8 +265,11 @@ def _confirmar(
     ler: Leitor,
     avisar: Aviso,
     hoje: date,
+    linha: str = "",
 ) -> bool:
     """Um dado sem origem. Devolve se a pessoa respondeu."""
+    if linha:
+        avisar(f"  No texto: {linha}")
     tem = _sim_ou_nao(ler, avisar, f'Está certo dizer "{item}" no currículo?')
     if tem is None:
         return False
@@ -328,7 +337,8 @@ def fazer_perguntas(
         if pendencias.base:
             avisar("\nO currículo base diz isto, mas não achei no seu currículo nem nas suas respostas:")
         for item in pendencias.base:
-            if _confirmar(repo, pessoa, item=item, vagas=(), ler=ler, avisar=avisar, hoje=hoje):
+            linha = pendencias.linhas.get(item, "")
+            if _confirmar(repo, pessoa, item=item, vagas=(), ler=ler, avisar=avisar, hoje=hoje, linha=linha):
                 feito.base += 1
             else:  # pulou: não pergunta de novo; o perfilador tira do texto o que não foi confirmado
                 antes = ler_feitas(repo, pessoa)
@@ -343,7 +353,10 @@ def fazer_perguntas(
             avisar("\nO currículo de uma vaga diz isto, mas não achei no currículo base nem nas respostas:")
         for item, vagas in pendencias.candidaturas.items():
             avisar(f"\nVaga(s): {', '.join(vagas)}")
-            if _confirmar(repo, pessoa, item=item, vagas=vagas, ler=ler, avisar=avisar, hoje=hoje):
+            linha = pendencias.linhas.get(item, "")
+            if _confirmar(
+                repo, pessoa, item=item, vagas=vagas, ler=ler, avisar=avisar, hoje=hoje, linha=linha
+            ):
                 feito.confirmados += 1
                 feito.candidaturas.update(vagas)
     except (EOFError, KeyboardInterrupt):

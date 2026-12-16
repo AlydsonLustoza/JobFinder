@@ -21,11 +21,10 @@ from jobfinder.dominio.nota import (
     cursos_pedidos,
     e_comportamento,
 )
-from jobfinder.dominio.texto import gerar_id
+from jobfinder.dominio.texto import gerar_id, normalizar
 from jobfinder.dominio.vaga import Vaga
 
 PASTA_CANDIDATURAS = "candidaturas"
-LETRAS_PARA_CANDIDATURA = frozenset({"A", "B"})
 TAMANHO_DO_NOME_DA_PASTA = 50
 EMPRESAS_SEM_NOME = frozenset({"", "confidencial", "empresa confidencial", "sigiloso", "sigilosa"})
 
@@ -39,6 +38,44 @@ def cargo_curto(titulo: str) -> str:
     sem_parenteses = " ".join(_PARENTESES.sub(" ", titulo).split())
     partes = [p.strip() for p in _SEPARADORES_DO_TITULO.split(sem_parenteses) if p.strip()]
     return _sem_caixa_alta(partes[0]) if partes else " ".join(titulo.split())
+
+
+# Palavras de página de vagas que não fazem parte do nome da empresa ("Cresol Oficial", "Natura Carreiras").
+_DA_PAGINA_DE_VAGAS = frozenset(
+    [
+        "oficial",
+        "carreiras",
+        "carreira",
+        "vagas",
+        "talentos",
+        "careers",
+        "career",
+        "jobs",
+        "recrutamento",
+        "oportunidades",
+    ]
+)
+
+
+def nome_da_empresa(pagina: str, titulo: str = "") -> str:
+    """Nome da empresa a partir do nome da página de vagas (ex.: Gupy), sem as palavras da página
+    ("Cresol Oficial" -> "Cresol"). Se o título da vaga trouxer o nome completo depois de um separador
+    ("Analista | Cresol Confederação"), usa esse nome."""
+    palavras = pagina.split()
+    while len(palavras) > 1 and normalizar(palavras[-1]) in _DA_PAGINA_DE_VAGAS:
+        palavras.pop()
+    while len(palavras) > 1 and normalizar(palavras[0]) in _DA_PAGINA_DE_VAGAS:
+        palavras.pop(0)
+    base = " ".join(palavras)
+    if not base:
+        return pagina.strip()
+    alvo = normalizar(base)
+    partes = [p.strip() for p in _SEPARADORES_DO_TITULO.split(_PARENTESES.sub(" ", titulo)) if p.strip()]
+    for parte in partes[1:]:  # a primeira parte é o cargo
+        texto = normalizar(parte)
+        if texto.startswith(alvo + " ") and len(parte.split()) <= len(palavras) + 2:
+            return " ".join(parte.split())
+    return base
 
 
 _LIGACAO_TEXTO = "de da do das dos e em com na no nas nos para a o"
@@ -171,7 +208,7 @@ def montar_dados(
         codigo=codigo,
         pasta=nome_da_pasta(nota.vaga, codigo),
         vaga=nota.vaga,
-        nota=nota.letra,
+        nota="" if nota.valor is None else str(nota.valor),
         alertas=nota.alertas,
         cargo_curto=cargo_curto(nota.vaga.titulo),
         palavra_principal=principal,
@@ -205,7 +242,7 @@ def texto_da_vaga(dados: DadosDaCandidatura) -> str:
         f"- modalidade: {v.modalidade or 'não informada'}",
         f"- contrato: {v.contrato or 'não informado'}",
         f"- salário: {v.salario or 'não informado'}",
-        f"- nota: {dados.nota or 'sem nota'}",
+        f"- nota: {dados.nota + ' de 100' if dados.nota else 'sem nota'}",
         f"- fonte: {v.fonte}, coletada em {v.coletada_em[:10] or 'data não registrada'}",
         f"- link: {v.link}",
     ]

@@ -16,12 +16,12 @@ Uso:
   jf filtrar                       aplica os filtros de novo (ex.: depois de mudar o perfil)
   jf link <endereço>               lê a página de uma vaga achada pela pessoa e filtra
   jf triar                         prepara as vagas que o leitor-vagas (IA) ainda não leu, em lotes
-  jf nota                          soma a nota A a D das vagas lidas e grava vagas/perguntas.md
+  jf nota                          soma a nota (0 a 100) das vagas lidas e grava vagas/perguntas.md
   jf responder "<requisito>" sim|nao [detalhes]
                                    grava a resposta da pessoa (respostas.md e requisitos.yml)
-  jf preparar                      mostra as vagas A e B, com o código de cada uma
+  jf preparar                      mostra as vagas boas (nota acima de 60), com o código de cada uma
   jf preparar <código> [...] [--forcar]
-                                   cria a pasta da candidatura e o vaga.md (--ab: todas as A e B)
+                                   cria a pasta da candidatura e o vaga.md (--boas: todas as boas)
   jf conferir <código>             checagens fixas do currículo e da mensagem -> conferencia.md
   jf confirmar "<dado>" sim|nao [detalhes] [--vaga <código>]
                                    grava a resposta da pessoa sobre um dado sem origem
@@ -50,6 +50,7 @@ from jobfinder.dominio.acompanhamento import DIAS_PARA_FOLLOWUP
 from jobfinder.dominio.erros import EntradaInvalida, ErroJobFinder
 from jobfinder.dominio.filtros import criterios_de, recortes_da_busca
 from jobfinder.dominio.guia import QUEM_TEXTO, Pendencias, Situacao, proximos_passos
+from jobfinder.dominio.nota import NOTA_BOA
 from jobfinder.dominio.perfil import TEXTO, cargos_desejados
 from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.dominio.vaga import PaginaDeVaga
@@ -360,16 +361,18 @@ def _mostrar_filtro(r: filtro.ResultadoFiltro, armazem: ArmazemVagasArquivos) ->
 
 
 def _mostrar_notas(r: filtro.ResultadoFiltro) -> None:
-    letras = r.letras()
+    faixas = r.faixas()
     descartadas_pela_leitura = sum(1 for n in r.notas if n.descarte)
     if descartadas_pela_leitura:
         log.info(
             "  %d vagas descartadas pelo que a IA leu no texto (motivo em descartadas.csv)",
             descartadas_pela_leitura,
         )
-    if letras or r.perguntar():
-        log.info("\nNota (leitura da IA + regras fixas):")
-        log.info("  " + "   ".join(f"{letra}: {letras.get(letra, 0)}" for letra in "ABCD"))
+    if faixas or r.perguntar():
+        log.info("\nNota de 0 a 100 (leitura da IA + regras fixas):")
+        log.info(
+            "  boas (acima de %d): %d   abaixo: %d", NOTA_BOA, faixas.get("boas", 0), faixas.get("abaixo", 0)
+        )
         if r.perguntar():
             log.info(
                 "  %d vagas esperando resposta da pessoa (status 'perguntar'; veja perguntas.md)",
@@ -467,18 +470,19 @@ def _preparar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int
         armazem, perfil, date.today(), municipios=carregar_municipios(), respondidos=respondidos
     )
     prontas = candidatura.vagas_para_candidatura(repo, pessoa, notas)
-    alvos = [v.codigo for v in prontas] if args.ab else args.vagas
+    alvos = [v.codigo for v in prontas] if args.boas else args.vagas
     if not alvos:
         if not prontas:
             log.info(
-                "Nenhuma vaga com nota A ou B. Rode /triar (ou python jf.py nota) e responda as perguntas."
+                "Nenhuma vaga com nota acima de 60. Rode /triar (ou python jf.py nota) e responda "
+                "as perguntas."
             )
             return SAIDA_OK
-        log.info("Vagas A e B (escolha pelo código: python jf.py preparar <código>):")
+        log.info("Vagas boas, nota acima de 60 (escolha pelo código: python jf.py preparar <código>):")
         for v in prontas:
             empresa = f" ({v.nota.vaga.empresa})" if v.nota.vaga.empresa else ""
             pronta = f"  [já preparada: candidaturas/{v.pasta}/]" if v.pasta else ""
-            log.info("  %s  %s  %s%s%s", v.nota.letra, v.codigo, v.nota.vaga.titulo, empresa, pronta)
+            log.info("  %3s  %s  %s%s%s", v.nota.valor, v.codigo, v.nota.vaga.titulo, empresa, pronta)
         return SAIDA_OK
     for alvo in alvos:
         dados = candidatura.preparar(
@@ -722,15 +726,15 @@ def _parser() -> argparse.ArgumentParser:
     comando("filtrar", _filtrar, "aplica de novo os filtros às vagas guardadas")
     comando("link", _link, "lê a página de uma vaga achada pela pessoa").add_argument("endereco")
     comando("triar", _triar, "prepara as vagas que o leitor-vagas (IA) ainda não leu")
-    comando("nota", _nota, "soma a nota A a D das vagas lidas e agrupa as perguntas")
+    comando("nota", _nota, "soma a nota (0 a 100) das vagas lidas e agrupa as perguntas")
     r = comando("responder", _responder, "grava a resposta da pessoa sobre um requisito")
     r.add_argument("requisito")
     r.add_argument("resposta", help="sim ou nao")
     r.add_argument("detalhes", nargs="*", help="onde e quando aprendeu ou usou")
-    pr = comando("preparar", _preparar, "cria a pasta da candidatura de uma vaga A ou B")
-    pr.add_argument("vagas", nargs="*", help="código da vaga (sem nada: mostra as vagas A e B)")
-    pr.add_argument("--ab", action="store_true", help="prepara todas as vagas A e B")
-    pr.add_argument("--forcar", action="store_true", help="aceita vaga sem nota A ou B")
+    pr = comando("preparar", _preparar, "cria a pasta da candidatura de uma vaga boa (nota acima de 60)")
+    pr.add_argument("vagas", nargs="*", help="código da vaga (sem nada: mostra as vagas boas)")
+    pr.add_argument("--boas", action="store_true", help="prepara todas as vagas com nota acima de 60")
+    pr.add_argument("--forcar", action="store_true", help="aceita vaga com nota de 60 ou menos")
     comando("conferir", _conferir, "confere o currículo e a mensagem de uma candidatura").add_argument("vaga")
     c = comando("confirmar", _confirmar, "grava a resposta da pessoa sobre um dado sem origem")
     c.add_argument("dado")

@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import quote
 
 from jobfinder.contratos import Navegador
+from jobfinder.dominio.candidatura import nome_da_empresa
 from jobfinder.dominio.erros import PaginaMudou
 from jobfinder.dominio.filtros import SEM_RECORTE, Recorte
 from jobfinder.dominio.texto import limpar, texto_de_html, uf
@@ -53,7 +54,7 @@ def _vaga(item: Mapping[str, Any], pagina_busca: str) -> Vaga:
         id=f"gupy:{item.get('id')}",
         fonte=NOME,
         titulo=_texto(item.get("name")),
-        empresa=_texto(item.get("careerPageName")),
+        empresa=nome_da_empresa(_texto(item.get("careerPageName")), _texto(item.get("name"))),
         link=_texto(item.get("jobUrl")),
         pagina_busca=pagina_busca,
         cidade=_texto(item.get("city")),

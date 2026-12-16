@@ -10,13 +10,13 @@ from jobfinder.dominio.filtros import Avaliacao
 from jobfinder.dominio.nota import (
     FIM_DO_TEXTO,
     INICIO_DO_TEXTO,
+    Nota,
     Requisito,
     Saberes,
     Situacao,
     calcular_nota,
     cursos_pedidos,
     ler_avaliacao,
-    letra_de,
     nome_do_arquivo,
     registrar_resposta,
     saberes_de,
@@ -145,11 +145,18 @@ def test_nome_do_arquivo() -> None:
 
 
 @pytest.mark.parametrize(
-    ("pontos", "letra"),
-    [(100, "A"), (80, "A"), (79, "B"), (65, "B"), (64, "C"), (50, "C"), (49, "D"), (0, "D")],
+    ("valor", "descarte", "boa"),
+    [
+        (100, (), True),
+        (61, (), True),
+        (60, (), False),
+        (0, (), False),
+        (None, (), False),
+        (90, ("x",), False),
+    ],
 )
-def test_letras(pontos: int, letra: str) -> None:
-    assert letra_de(pontos) == letra
+def test_nota_boa_e_acima_de_60(valor: int | None, descarte: tuple[str, ...], boa: bool) -> None:
+    assert Nota(VAGA, None, valor, descarte).boa is boa
 
 
 class TestNota:
@@ -163,7 +170,7 @@ class TestNota:
             nota.pontos.empresa,
             nota.pontos.clareza,
         ) == (28, 30, 15, 15, 6)  # clareza: requisitos, salário, local e contrato
-        assert (nota.letra, nota.status) == ("A", "novo")
+        assert (nota.valor, nota.status, nota.boa) == (94, "novo", True)
 
     def test_requisitos_pesam_obrigatorio_em_dobro(self) -> None:
         requisitos = [
@@ -188,16 +195,15 @@ class TestNota:
         nota = nota_de(dados_ia(), filtro_av=oculta)
         assert nota.pontos.empresa == 0 and nota.status == "verificar"
 
-    def test_verificar_nunca_tira_a(self) -> None:
+    def test_verificar_mantem_a_nota_e_o_alerta(self) -> None:
         nota = nota_de(dados_ia(), filtro_av=Avaliacao(VAGA, alertas=("sem descrição",)))
-        assert nota.pontos.total >= 80
-        assert (nota.letra, nota.status) == ("B", "verificar")
-        assert "nota limitada a B enquanto houver algo para conferir" in nota.alertas
+        assert nota.valor == nota.pontos.total and nota.boa
+        assert nota.status == "verificar" and "sem descrição" in nota.alertas
 
     def test_incerto_trava_a_nota(self) -> None:
         requisitos = [{"nome": "Recrutamento", "obrigatorio": False, "situacao": "incerto"}]
         nota = nota_de(dados_ia(requisitos=requisitos))
-        assert (nota.pontos, nota.letra, nota.status) == (None, "", "perguntar")
+        assert (nota.pontos, nota.valor, nota.status) == (None, None, "perguntar")
         assert [r.nome for r in nota.incertos] == ["Recrutamento"]
 
     def test_resposta_da_pessoa_vale_mais_que_a_ia(self) -> None:
@@ -257,7 +263,7 @@ class TestNota:
         nota = calcular_nota(Avaliacao(VAGA), ia, so_remoto, saberes_de(so_remoto, {}))
         assert nota.descarte == ("modalidade presencial (confirmado no texto) fora dos aceitos (remoto)",)
 
-    def test_sem_metade_dos_obrigatorios_fica_no_maximo_c(self) -> None:
+    def test_sem_metade_dos_obrigatorios_nao_e_boa(self) -> None:
         def requisitos(faltando: int) -> list[dict[str, object]]:
             return [
                 {"nome": f"R{i}", "obrigatorio": True, "situacao": "nao_tem" if i < faltando else "tem"}
@@ -265,9 +271,11 @@ class TestNota:
             ]
 
         nota = nota_de(dados_ia(requisitos=requisitos(2)))
-        assert nota.letra == "C"
-        assert "não tem 2 de 4 requisitos obrigatórios: nota limitada a C" in nota.alertas
-        assert nota_de(dados_ia(requisitos=requisitos(1))).letra in {"A", "B"}
+        assert (nota.valor, nota.boa) == (60, False)
+        assert (
+            "não tem 2 de 4 requisitos obrigatórios: nota limitada a 60 (não conta como boa)" in nota.alertas
+        )
+        assert nota_de(dados_ia(requisitos=requisitos(1))).boa
 
     def test_golpe_sutil_manda_conferir(self) -> None:
         nota = nota_de(dados_ia(golpe="promete ganho alto sem experiência"))
@@ -341,15 +349,15 @@ class TestServico:
         }
         r = filtro.filtrar(armazem, PERFIL, HOJE, lambda: datetime(2026, 12, 15))
         por_link = {linha.link: linha for linha in armazem.lista}
-        assert (por_link[VAGA.link].nota, por_link[VAGA.link].status) == ("A", "novo")
+        assert (por_link[VAGA.link].nota, por_link[VAGA.link].status) == ("94", "novo")
         assert (por_link["https://x/2"].nota, por_link["https://x/2"].status) == ("", "perguntar")
-        assert r.letras() == {"A": 1} and r.perguntar() == 1
+        assert r.faixas() == {"boas": 1} and r.perguntar() == 1
         assert "## Recrutamento (1 vaga)" in armazem.perguntas
         # a pessoa responde: a nota é refeita sem a IA
         r = filtro.filtrar(
             armazem, PERFIL, HOJE, lambda: datetime(2026, 12, 15), respondidos={"tem": ["Recrutamento"]}
         )
-        assert r.perguntar() == 0 and r.letras() == {"A": 2}
+        assert r.perguntar() == 0 and r.faixas() == {"boas": 2}
 
     def test_avaliacao_com_problema_e_ignorada(self) -> None:
         armazem = self.armazem()

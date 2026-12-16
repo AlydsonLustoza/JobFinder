@@ -391,7 +391,7 @@ def _vaga_lida(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[Path
         "# Ana Lima\n\n- Excel e atendimento a clientes\n", encoding="utf-8"
     )
     assert rodar(tmp_path, "preparar") == 0
-    assert "Nenhuma vaga com nota A ou B" in capsys.readouterr().out
+    assert "Nenhuma vaga com nota acima de 60" in capsys.readouterr().out
     assert rodar(tmp_path, "buscar", "gupy") == 0
     nome = nome_do_arquivo("gupy:101")
     avaliacao = {  # clareza e empresa_identificada antigos: aceitos e ignorados (agora são do script)
@@ -423,7 +423,7 @@ def test_candidatura_pela_linha_de_comando(
 
     assert rodar(tmp_path, "preparar") == 0
     assert nome in capsys.readouterr().out
-    assert rodar(tmp_path, "preparar", "--ab") == 0
+    assert rodar(tmp_path, "preparar", "--boas") == 0
     saida = capsys.readouterr().out
     assert f"candidaturas/empresa-exemplo-auxiliar-administrativo-{nome}/" in saida
     candidatura = pasta / "candidaturas" / f"empresa-exemplo-auxiliar-administrativo-{nome}"
@@ -553,7 +553,9 @@ def test_guia_e_perguntas(
     assert rodar(tmp_path, "perguntas") == 0
     assert "Nenhuma pergunta pendente" in capsys.readouterr().out
     assert rodar(tmp_path, "guia") == 0
-    assert "Próximo passo [você]: 1 vaga(s) A ou B sem candidatura" in capsys.readouterr().out
+    assert (
+        "Próximo passo [você]: 1 vaga(s) boa(s) (nota acima de 60) sem candidatura" in capsys.readouterr().out
+    )
 
     # a pessoa para no meio (Ctrl+C): o comando termina sem erro e avisa
     (entrada / "conferencia-base.md").write_text(

@@ -12,6 +12,7 @@ from jobfinder.dominio.candidatura import (
     empresa_tem_nome,
     ler_dados,
     montar_dados,
+    nome_da_empresa,
     nome_da_pasta,
     palavras_chave,
     texto_da_vaga,
@@ -23,6 +24,7 @@ from jobfinder.dominio.conferencia import (
     conferir_textos,
     contar_reprovadas,
     correcoes_seguras,
+    dados_conferidos,
     filtrar_portugues,
     ler_conferencia,
     ler_reprovadas,
@@ -88,7 +90,7 @@ def dados(**mudancas: object) -> DadosDaCandidatura:
         ),
         "t.json",
     )
-    nota = Nota(VAGA, None, "A", alertas=("confira o local",))
+    nota = Nota(VAGA, None, 94, alertas=("confira o local",))
     base = montar_dados("gupy-abc", nota, ia, saberes_de(PERFIL, {}), "2026-12-15")
     return replace(base, **mudancas)  # type: ignore[arg-type]
 
@@ -156,7 +158,10 @@ def test_texto_bom_e_aprovado() -> None:
     assert c.reprovacoes == [] and c.situacao == "aprovado"
     texto = texto_da_conferencia(c, "2026-12-15")
     assert "- situação: **aprovado**" in texto
-    assert ler_conferencia(texto) == ("aprovado", assinatura(CURRICULO, MENSAGEM))
+    assert ler_conferencia(texto) == ("aprovado", assinatura(CURRICULO, MENSAGEM, dados_conferidos(dados())))
+    # outro nome de empresa (vaga preparada de novo): a conferência não vale mais
+    outra = replace(dados(), vaga=replace(dados().vaga, empresa="Outra"))
+    assert assinatura(CURRICULO, MENSAGEM, dados_conferidos(outra)) != ler_conferencia(texto)[1]
     assert ler_conferencia("nada") == ("", "")
 
 
@@ -290,7 +295,7 @@ def test_soft_skill_da_vaga_entra_no_texto_sem_outra_origem() -> None:
         ),
         "x.json",
     )
-    d = montar_dados("gupy-abc", Nota(VAGA, None, "A"), ia, saberes_de(PERFIL, {}), "2026-12-16")
+    d = montar_dados("gupy-abc", Nota(VAGA, None, 94), ia, saberes_de(PERFIL, {}), "2026-12-16")
     assert d.comportamentos == ("Proatividade", "Garra") and d.incertos == ()
     assert "- Proatividade (obrigatório): a pessoa tem (soft skill: não precisa de comprovação)" in (
         texto_da_vaga(d)
@@ -347,3 +352,20 @@ def test_aplicar_correcoes_troca_palavra_inteira() -> None:
 )
 def test_tirar_dado_negado(curriculo: str, dado: str, esperado: str, tirados: int) -> None:
     assert tirar_dado_negado(curriculo, dado) == (esperado, tirados)
+
+
+@pytest.mark.parametrize(
+    ("pagina", "titulo", "empresa"),
+    [
+        ("Cresol Oficial", "Analista de Sistemas | Cresol Confederação ", "Cresol Confederação"),
+        ("Cresol Oficial", "Analista de Testes (Sistemas 4) | Cresol CSC (remoto)", "Cresol CSC"),
+        ("Cresol Oficial", "Analista de Sistemas", "Cresol"),
+        ("Carreiras Natura", "Vendedora", "Natura"),
+        ("Unifique Telecomunicações", "Analista de Sistemas", "Unifique Telecomunicações"),
+        ("Oficial", "", "Oficial"),  # nunca fica sem nome
+        ("", "", ""),
+    ],
+)
+def test_nome_da_empresa(pagina: str, titulo: str, empresa: str) -> None:
+    """Nome da página de vagas (Gupy) sem "Oficial", "Carreiras"...; o título pode ter o nome completo."""
+    assert nome_da_empresa(pagina, titulo) == empresa
