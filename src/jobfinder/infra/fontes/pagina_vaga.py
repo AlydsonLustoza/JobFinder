@@ -19,6 +19,9 @@ _TITULO = re.compile(r"<title[^>]*>(.*?)</title\s*>", re.S | re.I)
 _OG_TITULO = re.compile(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']*)', re.I)
 _SEM_CONTEUDO = re.compile(r"<(script|style|noscript|head)\b.*?</\1\s*>", re.S | re.I)
 MAXIMO_DE_TEXTO = 15000
+# Título da página sem dados organizados: "Cargo na empresa Empresa | 99jobs.com"
+_NOME_DO_SITE = re.compile(r"\s*[|–-]\s*[\w-]+(?:\.[\w-]+)+\s*$")
+_NA_EMPRESA = re.compile(r"^(.+?)\s+na empresa\s+(.+)$", re.I)
 
 # employmentType do schema.org: só o que tem tradução certa (FULL_TIME pode ser CLT ou PJ).
 CONTRATO_SCHEMA = {"INTERN": "estagio", "TEMPORARY": "temporario"}
@@ -114,10 +117,10 @@ def interpretar(pagina: str) -> PaginaDeVaga:
         vaga = next((o for o in _objetos(dado) if _eh_vaga(o)), None)
         if vaga is not None:
             return _da_vaga(vaga)
-    titulo = _OG_TITULO.search(pagina) or _TITULO.search(pagina)
+    achado = _OG_TITULO.search(pagina) or _TITULO.search(pagina)
     corpo = texto_de_html(_SEM_CONTEUDO.sub(" ", pagina))
-    return PaginaDeVaga(
-        estruturado=False,
-        titulo=texto_de_html(titulo.group(1)) if titulo else "",
-        descricao=corpo[:MAXIMO_DE_TEXTO],
-    )
+    titulo = _NOME_DO_SITE.sub("", texto_de_html(achado.group(1))) if achado else ""
+    empresa = ""
+    if partes := _NA_EMPRESA.match(titulo):
+        titulo, empresa = partes.group(1).strip(), partes.group(2).strip()
+    return PaginaDeVaga(estruturado=False, titulo=titulo, empresa=empresa, descricao=corpo[:MAXIMO_DE_TEXTO])

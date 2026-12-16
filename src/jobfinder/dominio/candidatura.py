@@ -18,6 +18,7 @@ from jobfinder.dominio.nota import (
     Nota,
     Saberes,
     Situacao,
+    e_comportamento,
 )
 from jobfinder.dominio.texto import gerar_id
 from jobfinder.dominio.vaga import Vaga
@@ -69,6 +70,7 @@ class RequisitoDaVaga:
     nome: str
     obrigatorio: bool
     situacao: Situacao
+    comportamento: bool = False  # soft skill: não precisa de comprovação
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +100,11 @@ class DadosDaCandidatura:
     def nao_tem(self) -> tuple[str, ...]:
         return tuple(r.nome for r in self.requisitos if r.situacao == "nao_tem")
 
+    @property
+    def comportamentos(self) -> tuple[str, ...]:
+        """Soft skills da vaga que contam como "tem": podem entrar no texto sem outra origem."""
+        return tuple(r.nome for r in self.requisitos if r.comportamento and r.situacao == "tem")
+
 
 def _textos(valor: object) -> tuple[str, ...]:
     return tuple(str(v) for v in valor) if isinstance(valor, list) else ()
@@ -107,7 +114,9 @@ def _requisito(dados: Mapping[str, Any]) -> RequisitoDaVaga:
     situacao = next((s for s in SITUACOES if s == dados["situacao"]), None)
     if situacao is None:
         raise ValueError(f"situação desconhecida: {dados['situacao']!r}")
-    return RequisitoDaVaga(str(dados["nome"]), dados["obrigatorio"] is True, situacao)
+    nome = str(dados["nome"])
+    marcado = dados.get("comportamento") is True
+    return RequisitoDaVaga(nome, dados["obrigatorio"] is True, situacao, e_comportamento(nome, marcado))
 
 
 def ler_dados(dados: object, origem: str) -> DadosDaCandidatura:
@@ -147,7 +156,9 @@ def palavras_chave(requisitos: Sequence[RequisitoDaVaga]) -> tuple[str, tuple[st
 def montar_dados(
     codigo: str, nota: Nota, ia: AvaliacaoIA, saberes: Saberes, preparada_em: str
 ) -> DadosDaCandidatura:
-    requisitos = tuple(RequisitoDaVaga(r.nome, r.obrigatorio, saberes.situacao(r)) for r in ia.requisitos)
+    requisitos = tuple(
+        RequisitoDaVaga(r.nome, r.obrigatorio, saberes.situacao(r), r.comportamento) for r in ia.requisitos
+    )
     principal, outras = palavras_chave(requisitos)
     return DadosDaCandidatura(
         codigo=codigo,
@@ -207,6 +218,7 @@ def texto_da_vaga(dados: DadosDaCandidatura) -> str:
         linhas += ["", "## Requisitos da vaga (leitura da IA + respostas da pessoa)", ""]
         linhas += [
             f"- {r.nome} ({'obrigatório' if r.obrigatorio else 'desejável'}): {_SITUACAO_TEXTO[r.situacao]}"
+            + (" (soft skill: não precisa de comprovação)" if r.comportamento and r.situacao == "tem" else "")
             for r in dados.requisitos
         ]
     descricao = v.descricao.replace(INICIO_DO_TEXTO, "").replace(FIM_DO_TEXTO, "").strip()

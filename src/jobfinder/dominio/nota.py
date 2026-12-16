@@ -43,6 +43,22 @@ STATUS_PERGUNTAR = "perguntar"
 MAXIMO_DE_REQUISITOS = 40
 MAXIMO_DE_LETRAS = 300
 
+# Soft skills (características de comportamento) mais comuns, para avaliações gravadas antes de a IA
+# marcar "comportamento". Decisão do usuário (2026-12-16): não precisam de comprovação; se a vaga pede,
+# contam como "tem" e podem entrar no currículo (a menos que a pessoa tenha dito que não tem).
+_COMPORTAMENTOS_TEXTO = """
+adaptabilidade | analise critica | atencao aos detalhes | autonomia | boa comunicacao | colaboracao |
+comprometimento | comunicacao | comunicacao clara | comunicacao verbal e escrita | cordialidade |
+criatividade |
+curiosidade | dinamismo | disciplina | empatia | escuta ativa | etica | flexibilidade | foco em resultados |
+foco no cliente | gestao do tempo | habilidade de negociacao | iniciativa | inteligencia emocional |
+lideranca | negociacao | organizacao | paciencia | pensamento analitico | pensamento critico |
+pensamento criativo | persistencia | pontualidade | proatividade | relacionamento interpessoal |
+resiliencia | resolucao de problemas | responsabilidade | senso de urgencia | simpatia | trabalho em equipe |
+trabalho sob pressao | vontade de aprender
+"""
+COMPORTAMENTOS = frozenset(c.strip() for c in _COMPORTAMENTOS_TEXTO.split("|") if c.strip())
+
 
 # ---- avaliação gravada pela IA --------------------------------------------------------------------------
 
@@ -53,6 +69,12 @@ class Requisito:
     obrigatorio: bool
     situacao: Situacao
     origem: str = ""  # onde a IA achou (ex.: "curriculo-base.md: Experiência")
+    comportamento: bool = False  # soft skill (marcada pela IA ou da lista COMPORTAMENTOS)
+
+
+def e_comportamento(nome: str, marcado: bool = False) -> bool:
+    """Soft skill: marcada pela IA ou com nome da lista de comportamentos comuns."""
+    return marcado or normalizar(nome) in COMPORTAMENTOS
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +146,19 @@ def _requisitos(dados: object, problemas: list[str]) -> tuple[Requisito, ...]:
         if not nome or not situacao or not isinstance(obrigatorio, bool):
             problemas.append(f"requisito {i}: precisa de nome, obrigatorio (true/false) e situacao")
             continue
-        saida.append(Requisito(nome, obrigatorio, situacao, _texto(item, "origem", problemas)))  # type: ignore[arg-type]
+        marcado = item.get("comportamento", False)
+        if not isinstance(marcado, bool):
+            problemas.append(f"requisito {i}: 'comportamento' deve ser true ou false")
+            continue
+        saida.append(
+            Requisito(
+                nome,
+                obrigatorio,
+                situacao,  # type: ignore[arg-type]
+                _texto(item, "origem", problemas),
+                e_comportamento(nome, marcado),
+            )
+        )
     return tuple(saida)
 
 
@@ -201,11 +235,12 @@ class Saberes:
     def situacao(self, requisito: Requisito) -> Situacao:
         """Nome igual vale primeiro. Depois, o mesmo assunto com nível: quem tem um nível atende a pedido
         de nível igual ou menor ("Excel intermediário" atende "Excel básico" e "Excel"); quem disse não
-        ter um nível também não tem os acima dele. Sem nível escrito conta como básico."""
+        ter um nível também não tem os acima dele. Sem nível escrito conta como básico.
+        Soft skill que a pessoa não negou conta como "tem": não precisa de comprovação."""
         nome = normalizar(requisito.nome)
         if nome in self.nao_tem:
             return "nao_tem"
-        if nome in self.tem:
+        if nome in self.tem or requisito.comportamento:
             return "tem"
         assunto, pedido = separar_nivel(requisito.nome)
         if assunto:
@@ -331,7 +366,20 @@ def _exigencias_do_texto(
         ("modalidade", exige.modalidade, set(_lista_de_textos(pref.get("modalidades_aceitas")))),
     ):
         do_campo = getattr(vaga, campo)
+        if valor and valor == do_campo and aceitos and valor not in aceitos:
+            # o filtro deixou passar por uma dúvida no texto, e a leitura confirma o campo do site
+            descarte.append(
+                f"{campo} {valor} (confirmado no texto) fora dos aceitos ({', '.join(sorted(aceitos))})"
+            )
+            continue
         if not valor or valor == do_campo:
+            continue
+        if campo == "modalidade" and do_campo == "remoto" and aceitos and valor not in aceitos:
+            # "remota" que pede presença (técnico de campo, ida presencial): não é 100% remota
+            descarte.append(
+                f"o site diz remoto, mas o texto mostra trabalho {valor}, fora dos aceitos "
+                f"({', '.join(sorted(aceitos))})"
+            )
             continue
         if do_campo:
             alertas.append(f"o texto diz {campo} {valor}, mas o campo diz {do_campo}: confira")
@@ -384,6 +432,13 @@ def calcular_nota(filtro: Avaliacao, ia: AvaliacaoIA, perfil: Mapping[str, Any],
         clareza=ia.clareza,
     )
     letra = letra_de(pontos.total)
+    obrigatorios = [s for r, s in situacoes if r.obrigatorio]
+    if obrigatorios and len(faltam) * 2 >= len(obrigatorios) and letra in {"A", "B"}:
+        # decisão do usuário (2026-12-16): sem metade ou mais dos obrigatórios, a chance é pequena
+        letra = "C"
+        alertas.append(
+            f"não tem {len(faltam)} de {len(obrigatorios)} requisitos obrigatórios: nota limitada a C"
+        )
     if letra == "A" and alertas:
         letra = "B"  # vaga com algo para conferir nunca recebe A
         alertas.append("nota limitada a B enquanto houver algo para conferir")

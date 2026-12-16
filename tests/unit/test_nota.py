@@ -237,6 +237,36 @@ class TestNota:
         conflito = nota_de(dados_ia(exige={"modalidade": "remoto"}))
         assert "o texto diz modalidade remoto, mas o campo diz presencial: confira" in conflito.alertas
 
+    def test_remota_que_o_texto_mostra_hibrida_sai_para_quem_nao_aceita(self) -> None:
+        remota = Avaliacao(replace(VAGA, modalidade="remoto"))
+        so_remoto = {**PERFIL, "preferencias": {**PERFIL["preferencias"], "modalidades_aceitas": ["remoto"]}}
+        ia = ler_avaliacao(dados_ia(exige={"modalidade": "hibrido"}), "x.json")
+        nota = calcular_nota(remota, ia, so_remoto, saberes_de(so_remoto, {}))
+        assert nota.descarte == (
+            "o site diz remoto, mas o texto mostra trabalho hibrido, fora dos aceitos (remoto)",
+        )
+        aceita = nota_de(dados_ia(exige={"modalidade": "hibrido"}), filtro_av=remota)
+        assert aceita.descarte == ()
+        assert "o texto diz modalidade hibrido, mas o campo diz remoto: confira" in aceita.alertas
+
+    def test_leitura_confirma_modalidade_nao_aceita(self) -> None:
+        so_remoto = {**PERFIL, "preferencias": {**PERFIL["preferencias"], "modalidades_aceitas": ["remoto"]}}
+        ia = ler_avaliacao(dados_ia(exige={"modalidade": "presencial"}), "x.json")
+        nota = calcular_nota(Avaliacao(VAGA), ia, so_remoto, saberes_de(so_remoto, {}))
+        assert nota.descarte == ("modalidade presencial (confirmado no texto) fora dos aceitos (remoto)",)
+
+    def test_sem_metade_dos_obrigatorios_fica_no_maximo_c(self) -> None:
+        def requisitos(faltando: int) -> list[dict[str, object]]:
+            return [
+                {"nome": f"R{i}", "obrigatorio": True, "situacao": "nao_tem" if i < faltando else "tem"}
+                for i in range(4)
+            ]
+
+        nota = nota_de(dados_ia(requisitos=requisitos(2)))
+        assert nota.letra == "C"
+        assert "não tem 2 de 4 requisitos obrigatórios: nota limitada a C" in nota.alertas
+        assert nota_de(dados_ia(requisitos=requisitos(1))).letra in {"A", "B"}
+
     def test_golpe_sutil_manda_conferir(self) -> None:
         nota = nota_de(dados_ia(golpe="promete ganho alto sem experiência"))
         assert nota.status == "verificar"
@@ -381,3 +411,29 @@ def test_saberes_comparam_nivel(requisito: str, situacao: str) -> None:
         {},
     )
     assert saberes.situacao(Requisito(requisito, True, "incerto")) == situacao
+
+
+class TestSoftSkills:
+    """Decisão do usuário (2026-12-16): soft skill pedida pela vaga não precisa de comprovação."""
+
+    def test_marcada_pela_ia_ou_pela_lista_conta_como_tem(self) -> None:
+        requisitos = [
+            {"nome": "Excel intermediário", "obrigatorio": True, "situacao": "tem"},
+            {"nome": "Empatia", "obrigatorio": True, "situacao": "incerto"},  # da lista
+            {"nome": "Garra", "obrigatorio": False, "situacao": "incerto", "comportamento": True},
+        ]
+        ia = ler_avaliacao(dados_ia(requisitos=requisitos), "x.json")
+        assert [r.comportamento for r in ia.requisitos] == [False, True, True]
+        nota = nota_de(dados_ia(requisitos=requisitos))
+        assert nota.incertos == () and nota.pontos is not None and nota.pontos.requisitos == 30
+
+    def test_pessoa_que_disse_nao_continua_sem(self) -> None:
+        requisitos = [{"nome": "Empatia", "obrigatorio": True, "situacao": "incerto"}]
+        saberes = saberes_de(PERFIL, {"nao_tem": ["Empatia"]})
+        nota = nota_de(dados_ia(requisitos=requisitos), saberes=saberes)
+        assert nota.pontos is not None and nota.pontos.requisitos == 0
+
+    def test_comportamento_invalido(self) -> None:
+        requisitos = [{"nome": "Empatia", "obrigatorio": True, "situacao": "tem", "comportamento": "sim"}]
+        with pytest.raises(EntradaInvalida, match="'comportamento' deve ser true ou false"):
+            ler_avaliacao(dados_ia(requisitos=requisitos), "x.json")

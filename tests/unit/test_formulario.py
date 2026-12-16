@@ -40,7 +40,7 @@ def preencher(**trocas: str) -> str:
 
 def test_rotulos_nao_tem_dois_pontos() -> None:
     assert all(":" not in c.rotulo for c in f.campos())
-    assert [p.numero for p in f.PERGUNTAS] == list(range(1, 12))
+    assert [p.numero for p in f.PERGUNTAS] == list(range(1, 13))
 
 
 def test_ida_e_volta_preserva_as_respostas() -> None:
@@ -101,7 +101,7 @@ def test_nenhum_vira_lista_vazia() -> None:
         ({"em reais por mês: 1200": "em reais por mês: a combinar"}, "só o número"),
         ({"Inglês - intermediário": "Inglês"}, "Inglês - básico"),
         ({"Estado (sigla, por exemplo SP) (*): SP": "Estado (sigla, por exemplo SP) (*): XX"}, "estado não"),
-        ({"## 4. Nível da vaga": "## 12. Nível da vaga"}, "Pergunta desconhecida"),
+        ({"## 4. Nível da vaga": "## 13. Nível da vaga"}, "Pergunta desconhecida"),
         ({"### Níveis de vaga que fazem": "### Outro título que fazem"}, "título de opções"),
         ({"### Sua escolaridade (*)\n": ""}, "opção fora do lugar"),
     ],

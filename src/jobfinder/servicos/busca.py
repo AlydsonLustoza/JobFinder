@@ -30,6 +30,23 @@ class ResultadoFonte:
         return texto + (f"; parou: {self.problema}" if self.problema else "")
 
 
+def _paginas_do_termo(
+    fonte: FonteDeVagas, navegador: Navegador, termo: str, *, modalidades: frozenset[str], paginas: int
+) -> list[Vaga]:
+    """Lê até ``paginas`` páginas do termo. Para antes se uma página não traz vaga nova ou vem
+    menor que a primeira (era a última), para não pedir ao site páginas vazias."""
+    vistas: dict[str, Vaga] = {}
+    tamanho = 0
+    for pagina in range(1, paginas + 1):
+        lista = fonte.buscar(navegador, termo, modalidades, pagina)
+        tamanho = tamanho or len(lista)
+        novas = [v for v in lista if v.id not in vistas]
+        vistas.update((v.id, v) for v in novas)
+        if not novas or len(lista) < tamanho:
+            break
+    return list(vistas.values())
+
+
 def _buscar_na_fonte(
     fonte: FonteDeVagas,
     navegador: Navegador,
@@ -38,13 +55,15 @@ def _buscar_na_fonte(
     estado: EstadoFonte,
     hoje: date,
     agora: Callable[[], datetime],
+    modalidades: frozenset[str],
+    paginas: int,
 ) -> tuple[dict[str, Vaga], list[str], str | None]:
     coletadas: dict[str, Vaga] = {}
     termos_ok: list[str] = []
     for termo in termos:
         log.info("  %s: buscando '%s'...", fonte.nome, termo)
         try:
-            vagas = fonte.buscar(navegador, termo)
+            vagas = _paginas_do_termo(fonte, navegador, termo, modalidades=modalidades, paginas=paginas)
         except BloqueioDoSite as e:
             estado.bloqueada_em, estado.motivo = hoje.isoformat(), str(e)
             return coletadas, termos_ok, f"bloqueada: {e}"
@@ -73,8 +92,13 @@ def rodar_busca(
     hoje: date,
     agora: Callable[[], datetime] = datetime.now,
     limite_diario: bool = True,
+    modalidades: frozenset[str] = frozenset(),
+    paginas: int = 1,
 ) -> list[ResultadoFonte]:
-    """Roda cada fonte, respeitando bloqueios, o robots.txt e (se ``limite_diario``) uma rodada por dia."""
+    """Roda cada fonte, respeitando bloqueios, o robots.txt e (se ``limite_diario``) uma rodada por dia.
+
+    ``modalidades`` vira filtro do próprio site (ex.: só remoto); vazio = sem filtro.
+    ``paginas``: quantas páginas ler por termo, no máximo."""
     termos = [t.strip() for t in termos if t.strip()]
     controle = armazem.ler_controle()
     resultados: list[ResultadoFonte] = []
@@ -85,7 +109,14 @@ def rodar_busca(
             resultados.append(ResultadoFonte(nome, pulada=motivo))
             continue
         coletadas, termos_ok, problema = _buscar_na_fonte(
-            fonte, criar_navegador(), termos, estado=estado, hoje=hoje, agora=agora
+            fonte,
+            criar_navegador(),
+            termos,
+            estado=estado,
+            hoje=hoje,
+            agora=agora,
+            modalidades=modalidades,
+            paginas=paginas,
         )
         if termos_ok:
             estado.ultima_rodada = hoje.isoformat()

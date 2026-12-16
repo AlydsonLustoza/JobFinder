@@ -121,6 +121,15 @@ def cargos_desejados(perfil: Perfil) -> list[str]:
     return [str(c).strip() for c in valor if str(c).strip()] if isinstance(valor, list) else []
 
 
+def modalidades_da_busca(perfil: Perfil) -> frozenset[str]:
+    """Modalidades para pedir ao site na busca. Vazio = sem filtro (aceita todas ou não informou)."""
+    valor = _dict(perfil.get("preferencias")).get("modalidades_aceitas")
+    aceitas = (
+        frozenset(str(m) for m in valor if str(m) in MODALIDADES) if isinstance(valor, list) else frozenset()
+    )
+    return frozenset() if aceitas == frozenset(MODALIDADES) else aceitas
+
+
 def _juntar(itens: object) -> str:
     if not isinstance(itens, list) or not itens:
         return "(não informado)"

@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from jobfinder.dominio.erros import EntradaInvalida, ErroJobFinder
-from jobfinder.dominio.perfil import cargos_desejados
+from jobfinder.dominio.perfil import TEXTO, cargos_desejados, modalidades_da_busca
 from jobfinder.dominio.vaga import PaginaDeVaga
 from jobfinder.infra.armazem_vagas import ArmazemVagasArquivos
 from jobfinder.infra.arquivos import ler_yaml
@@ -225,8 +225,11 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
             )
         pasta_vagas = pessoa.pasta / "vagas"
         log.info("Pessoa: %s", pessoa.nome)
-        log.info("Cargos buscados: %s", ", ".join(termos))
+        log.info("Termos buscados (%d): %s", len(termos), ", ".join(termos))
 
+    modalidades = modalidades_da_busca(perfil)
+    if modalidades:
+        log.info("Filtro do próprio site: só vagas %s.", " ou ".join(TEXTO[m] for m in sorted(modalidades)))
     config = ler_configuracao(repo.raiz)
     if not config.limite_diario:
         log.warning(
@@ -235,7 +238,10 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
         )
     armazem = _armazem(pasta_vagas)
     sessao = criar_sessao()
-    log.info("(pausa de 5 segundos entre cada página, para não sobrecarregar os sites)")
+    log.info(
+        "(até %d páginas por termo em cada site, com pausa de 5 segundos entre uma página e outra)",
+        config.paginas_por_cargo,
+    )
     try:
         resultados = busca.rodar_busca(
             fontes,
@@ -244,6 +250,8 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
             termos,
             hoje=date.today(),
             limite_diario=config.limite_diario,
+            modalidades=modalidades,
+            paginas=config.paginas_por_cargo,
         )
         log.info("\nResultado por fonte:")
         for r in resultados:

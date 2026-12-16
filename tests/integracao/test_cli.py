@@ -69,12 +69,18 @@ def test_validar_resumo_e_curriculo(tmp_path: Path, capsys: pytest.CaptureFixtur
 
 @pytest.fixture
 def internet_falsa(monkeypatch: pytest.MonkeyPatch) -> SessaoFalsa:
+    gupy_url, url_99 = "https://portal.gupy.io/job-search/term=", "https://www.99jobs.com/opportunities/"
+    url_99 += "filtered_search?search%5Bterm%5D="
+    remoto = "&workplaceTypes%5B%5D=remote"
+    cheia, vazia = pagina_gupy([ITEM_GUPY]), pagina_gupy([])
     sessao = SessaoFalsa(
         {
-            "https://portal.gupy.io/job-search/term=atendente": RespostaFalsa(200, pagina_gupy([ITEM_GUPY])),
-            "https://www.99jobs.com/opportunities/filtered_search?search%5Bterm%5D=atendente": RespostaFalsa(
-                200, PAGINA_99JOBS
-            ),
+            gupy_url + "atendente": RespostaFalsa(200, cheia),
+            gupy_url + "atendente&page=2": RespostaFalsa(200, vazia),
+            gupy_url + "atendente" + remoto: RespostaFalsa(200, cheia),
+            gupy_url + "atendente" + remoto + "&page=2": RespostaFalsa(200, vazia),
+            url_99 + "atendente": RespostaFalsa(200, PAGINA_99JOBS),
+            url_99 + "atendente&page=2": RespostaFalsa(200, '<div class="opportunities-list"></div>'),
         }
     )
     sessao.close = lambda: None  # type: ignore[attr-defined]
@@ -108,9 +114,29 @@ def test_buscar_da_pessoa(
     gravar_yaml(pasta / "perfil.yml", {"nome": "Ana Lima", "cargos_desejados": ["atendente"]})
     capsys.readouterr()
     assert rodar(tmp_path, "buscar", "gupy") == 0
-    assert "Cargos buscados: atendente" in capsys.readouterr().out
+    assert "Termos buscados (1): atendente" in capsys.readouterr().out
     assert (pasta / "vagas" / "vagas.csv").exists()
     assert not (pasta / "vagas" / "bruto" / "99jobs.json").exists()
+
+
+def test_buscar_so_remoto_usa_filtro_do_site(
+    tmp_path: Path, internet_falsa: SessaoFalsa, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    perfil = {
+        "nome": "Ana Lima",
+        "cargos_desejados": ["atendente"],
+        "preferencias": {"modalidades_aceitas": ["remoto"]},
+    }
+    gravar_yaml(tmp_path / "pessoas" / "ana-lima" / "perfil.yml", perfil)
+    capsys.readouterr()
+    assert rodar(tmp_path, "buscar", "gupy") == 0
+    texto = capsys.readouterr().out
+    assert "Filtro do próprio site: só vagas remoto (de casa)." in texto
+    assert "gupy: 1 vagas (1 de 1 termos)" in texto
+    pedidos = [u for u in internet_falsa.pedidos if "job-search" in u]
+    assert len(pedidos) == 2  # páginas 1 e 2 (a 2 vem vazia: para)
+    assert all("workplaceTypes" in u for u in pedidos)
 
 
 @pytest.mark.parametrize(

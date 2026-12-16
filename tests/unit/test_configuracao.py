@@ -23,6 +23,14 @@ def test_sem_secao_vale_o_padrao_seguro(tmp_path: Path) -> None:
     assert ler_configuracao(escrever(tmp_path, "[project]\nname = 'x'\n")).limite_diario is True
 
 
+def test_paginas_por_cargo(tmp_path: Path) -> None:
+    assert ler_configuracao(tmp_path).paginas_por_cargo == 3
+    assert (
+        ler_configuracao(escrever(tmp_path, "[tool.jobfinder]\npaginas_por_cargo = 1\n")).paginas_por_cargo
+        == 1
+    )
+
+
 def test_limite_desligado(tmp_path: Path) -> None:
     assert (
         ler_configuracao(escrever(tmp_path, "[tool.jobfinder]\nlimite_diario = false\n")).limite_diario
@@ -37,6 +45,10 @@ def test_limite_desligado(tmp_path: Path) -> None:
         "[tool.jobfinder]\noutra = 1\n",
         "[tool.jobfinder\n",
         "[tool]\njobfinder = 3\n",
+        "[tool.jobfinder]\npaginas_por_cargo = 0\n",
+        "[tool.jobfinder]\npaginas_por_cargo = 6\n",
+        "[tool.jobfinder]\npaginas_por_cargo = true\n",
+        '[tool.jobfinder]\npaginas_por_cargo = "2"\n',
     ],
 )
 def test_configuracao_invalida(tmp_path: Path, texto: str) -> None:

@@ -40,6 +40,8 @@ packages = ["src/jobfinder"]
 # está em desenvolvimento. Voltar para true antes de usar com pessoas reais.
 # Pausa de 5 s, robots.txt e paradas por bloqueio/captcha/login continuam valendo.
 limite_diario = false
+# Páginas lidas por termo de busca em cada site (decisão do usuário em 2026-12-15; antes era 1).
+paginas_por_cargo = 3
 
 [tool.ruff]
 line-length = 110

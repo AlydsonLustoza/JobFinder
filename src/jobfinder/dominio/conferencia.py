@@ -148,7 +148,12 @@ def conferir_textos(
 ) -> Conferencia:
     """Todas as checagens fixas. ``portugues`` = o que o corretor achou (None se não rodou)."""
     v = dados.vaga
-    origens = replace(origens, negados=tuple(dict.fromkeys([*origens.negados, *dados.nao_tem])))
+    origens = replace(
+        origens,
+        negados=tuple(dict.fromkeys([*origens.negados, *dados.nao_tem])),
+        # soft skills pedidas pela vaga valem como origem (decisão do usuário, 2026-12-16)
+        base=origens.base.juntar(Vocabulario.de_texto(" ".join(dados.comportamentos))),
+    )
     da_vaga = Vocabulario.de_texto(f"{v.empresa} {v.titulo} {v.cidade} {v.estado}")
     vaga_completa = Vocabulario.de_texto(f"{v.empresa} {v.titulo} {v.cidade} {v.estado}\n{v.descricao}")
     achados = conferir_origem(

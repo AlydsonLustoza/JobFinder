@@ -92,6 +92,15 @@ class TestPaginaDeVaga:
         assert dados.descricao == "Atendente Atender clientes."
         assert dados.como_detalhe("2026-12-15") == DetalheVaga(lido_em="2026-12-15", sem_conteudo=True)
 
+    def test_sem_dados_estruturados_separa_cargo_e_empresa_do_titulo(self) -> None:
+        pagina = (
+            "<html><head><title>Atendimento Publicitário na empresa AGENCIA X - MARKETING | 99jobs.com"
+            "</title></head><body><p>Todos trabalham em Home Office.</p></body></html>"
+        )
+        dados = interpretar(pagina)
+        assert (dados.titulo, dados.empresa) == ("Atendimento Publicitário", "AGENCIA X - MARKETING")
+        assert interpretar("<title>Atendente - Loja Y</title>").titulo == "Atendente - Loja Y"
+
     def test_titulo_pela_tag_title(self) -> None:
         assert interpretar("<title>Vaga &amp; Cia</title>").titulo == "Vaga & Cia"
 

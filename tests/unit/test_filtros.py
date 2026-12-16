@@ -73,6 +73,8 @@ def test_vaga_boa_passa() -> None:
         ({"modalidade": "hibrido"}, "modalidade hibrido fora das aceitas"),
         ({"empresa": "Confidencial"}, "empresa confidencial ('Confidencial')"),
         ({"empresa": "Empresa sigilosa"}, "empresa confidencial"),
+        ({"empresa": "vagasconfidenciaise"}, "empresa confidencial ('vagasconfidenciaise')"),
+        ({"titulo": "Atendente | Vagas Confidenciais"}, "vaga confidencial (no título)"),
         ({"titulo": "Atendente - Vaga Confidencial"}, "vaga confidencial (no título)"),
         (
             {"cidade": "São Paulo", "estado": "SP"},
@@ -328,3 +330,94 @@ def test_link_valido(texto: str, esperado: str) -> None:
 def test_link_invalido(texto: str) -> None:
     with pytest.raises(EntradaInvalida):
         conferir_link(texto)
+
+
+PREFERENCIAS: dict[str, object] = dict(PERFIL["preferencias"])  # type: ignore[call-overload]
+SO_REMOTO = criterios_de({**PERFIL, "preferencias": {**PREFERENCIAS, "modalidades_aceitas": ["remoto"]}})
+
+
+@pytest.mark.parametrize(
+    "trecho",
+    [
+        "Suporte remoto e presencial a usuários.",
+        "Atendimento online e presencial.",
+        "Ter carro próprio para deslocamento quando necessário.",
+        "Disponibilidade para ida presencial em Macaé conforme a necessidade.",
+        "Técnico de campo para instalação de fibra.",
+        "Experiência com Field Service.",
+        "Realizar visitas técnicas.",
+        "Disponibilidade para viagens.",
+    ],
+)
+def test_remota_que_pede_presenca_nao_e_100_remota(trecho: str) -> None:
+    vaga = replace(BOA, modalidade="remoto", cidade="", estado="", descricao=f"Home office. {trecho}")
+    av = avaliar(vaga, SO_REMOTO, HOJE)
+    assert av.situacao == "descartada"
+    assert "não é 100% remota" in av.descarte[0] and "modalidade hibrido" in av.descarte[0]
+    # quem aceita híbrido vê a vaga, com o aviso, e a cidade passa a valer
+    av = avaliar(replace(vaga, cidade="Recife", estado="PE"), criterios_de(PERFIL), HOJE)
+    assert av.situacao == "descartada"  # o perfil aceita remoto e presencial, não híbrido
+    hibrido = criterios_de(
+        {**PERFIL, "preferencias": {**PREFERENCIAS, "modalidades_aceitas": ["remoto", "hibrido"]}}
+    )
+    av = avaliar(replace(vaga, cidade="Recife", estado="PE"), hibrido, HOJE)
+    assert av.situacao != "descartada"
+    assert any("conta como híbrida" in a for a in av.alertas)
+
+
+@pytest.mark.parametrize(
+    "trecho",
+    [
+        "Experiência com atendimento presencial ao cliente.",
+        "Atendimento presencial ao público em loja (experiência anterior).",
+        "Benefícios: auxílio deslocamento e home office.",
+        "Experiência com atendimento presencial.",
+    ],
+)
+def test_remota_sem_pedido_de_presenca_continua_remota(trecho: str) -> None:
+    vaga = replace(BOA, modalidade="remoto", cidade="", estado="", descricao=f"Home office. {trecho}")
+    assert avaliar(vaga, SO_REMOTO, HOJE).situacao == "candidata"
+
+
+@pytest.mark.parametrize(
+    ("titulo", "descricao"),
+    [
+        ("Atendente | Home Office | Exclusiva Profissionais com deficiência - Fortaleza", ""),
+        ("Atendente - Vaga exclusiva para PcD", ""),
+        ("Atendente", "Esta vaga é exclusiva para pessoas com deficiência."),
+        ("Atendente (PcD exclusiva)", ""),
+    ],
+)
+def test_vaga_exclusiva_pcd(titulo: str, descricao: str) -> None:
+    vaga = replace(BOA, titulo=titulo, descricao=f"{BOA.descricao} {descricao}")
+    nao = avaliar(vaga, criterios_de({**PERFIL, "pcd": False}), HOJE)
+    assert nao.descarte == ("vaga exclusiva para PcD (pessoa com deficiência), e a pessoa não é PcD",)
+    sem_dizer = avaliar(vaga, CRITERIOS, HOJE)
+    assert sem_dizer.situacao == "verificar"
+    assert any("o perfil não diz se a pessoa é PcD" in a for a in sem_dizer.alertas)
+    sim = avaliar(vaga, criterios_de({**PERFIL, "pcd": True}), HOJE)
+    assert sim.descarte == () and not any("PcD" in a for a in sim.alertas)
+
+
+def test_vaga_afirmativa_pcd_nao_e_exclusiva() -> None:
+    vaga = replace(BOA, titulo="Atendente - vaga afirmativa para PcD")
+    av = avaliar(vaga, criterios_de({**PERFIL, "pcd": False}), HOJE)
+    assert av.descarte == ()
+    assert av.alertas == ("vaga afirmativa ou exclusiva para PcD (pessoa com deficiência): confira",)
+
+
+def test_forma_remota_de_uma_tarefa_nao_e_modalidade() -> None:
+    texto = "Dar suporte a outras unidades do grupo de forma remota ou presencialmente."
+    vaga = replace(BOA, descricao=f"{BOA.descricao} {texto}")
+    assert avaliar(vaga, SO_REMOTO, HOJE).situacao == "descartada"
+    remota = replace(BOA, modalidade="", cidade="", estado="", descricao="Forma de trabalho: remoto.")
+    assert avaliar(remota, SO_REMOTO, HOJE).situacao == "candidata"
+
+
+@pytest.mark.parametrize(
+    "texto",
+    ["Todos os colaboradores trabalham em Home Office.", "Buscamos alguém para trabalhar em home office."],
+)
+def test_trabalhar_em_home_office_e_remoto(texto: str) -> None:
+    vaga = replace(BOA, modalidade="", cidade="", estado="", descricao=texto)
+    assert avaliar(vaga, SO_REMOTO, HOJE).situacao == "candidata"

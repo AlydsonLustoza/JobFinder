@@ -2,7 +2,7 @@
 
 Cada vaga é um cartão <a class="opportunity-card"> com título (às vezes cortado com "..."),
 nível, modalidade, cidade/UF e empresa. Não traz descrição, contrato nem data de publicação.
-Só a primeira página é lida.
+Páginas seguintes: &page=N.
 """
 
 import html
@@ -20,6 +20,7 @@ MODALIDADE = {
     "remoto": "remoto", "home office": "remoto", "híbrido": "hibrido", "hibrido": "hibrido",
     "presencial": "presencial",
 }  # fmt: skip
+_FILTRO = {"remoto": "remote", "hibrido": "hybrid", "presencial": "presential"}
 _CARTAO = re.compile(r'<a class="opportunity-card" href="([^"]+)">(.*?)</a>', re.S)
 _TITULO = re.compile(r"<h1>(.*?)</h1>", re.S)
 _LOCAL = re.compile(r'class="opportunity-address".*?<p>(.*?)</p>', re.S)
@@ -44,6 +45,14 @@ def titulo_pelo_link(link: str) -> str:
     """O título do cartão pode vir cortado; o endereço traz o título inteiro (sem acentos)."""
     ultimo = urlsplit(link).path.rstrip("/").split("/")[-1]
     return re.sub(r"^\d+-", "", ultimo).replace("-", " ").strip().capitalize()
+
+
+def endereco(termo: str, modalidades: frozenset[str] = frozenset(), pagina: int = 1) -> str:
+    """Endereço da busca; cada modalidade vira um filtro search[acting_mode][] do site."""
+    filtros = "".join(
+        f"&search%5Bacting_mode%5D%5B%5D={_FILTRO[m]}" for m in sorted(modalidades) if m in _FILTRO
+    )
+    return BUSCA.format(termo=quote(termo)) + filtros + (f"&page={pagina}" if pagina > 1 else "")
 
 
 def interpretar(pagina: str, pagina_busca: str) -> list[Vaga]:
@@ -79,6 +88,12 @@ def interpretar(pagina: str, pagina_busca: str) -> list[Vaga]:
 class Fonte99jobs:
     nome = NOME
 
-    def buscar(self, navegador: Navegador, termo: str) -> list[Vaga]:
-        url = BUSCA.format(termo=quote(termo))
+    def buscar(
+        self,
+        navegador: Navegador,
+        termo: str,
+        modalidades: frozenset[str] = frozenset(),
+        pagina: int = 1,
+    ) -> list[Vaga]:
+        url = endereco(termo, modalidades, pagina)
         return interpretar(navegador.pegar(url), url)

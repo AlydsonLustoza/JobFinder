@@ -225,3 +225,25 @@ def test_filtrar_portugues() -> None:
 )
 def test_cargo_em_caixa_alta(titulo: str, curto: str) -> None:
     assert cargo_curto(titulo) == curto
+
+
+def test_soft_skill_da_vaga_entra_no_texto_sem_outra_origem() -> None:
+    ia = ler_avaliacao(
+        dados_ia(
+            requisitos=[
+                {"nome": "Excel intermediário", "obrigatorio": True, "situacao": "tem"},
+                {"nome": "Proatividade", "obrigatorio": True, "situacao": "incerto"},
+                {"nome": "Garra", "obrigatorio": False, "situacao": "incerto", "comportamento": True},
+            ]
+        ),
+        "x.json",
+    )
+    d = montar_dados("gupy-abc", Nota(VAGA, None, "A"), ia, saberes_de(PERFIL, {}), "2026-12-16")
+    assert d.comportamentos == ("Proatividade", "Garra") and d.incertos == ()
+    assert "- Proatividade (obrigatório): a pessoa tem (soft skill: não precisa de comprovação)" in (
+        texto_da_vaga(d)
+    )
+    assert ler_dados(json.loads(json.dumps(d.para_dict())), "vaga.json") == d
+    curriculo = CURRICULO + "- Proatividade e Garra\n"
+    c = conferir_textos(d, curriculo, MENSAGEM, origens(), portugues=[])
+    assert c.do_tipo("confirmar") == [] and c.situacao == "aprovado"

@@ -153,3 +153,19 @@ def test_palavra_comum_no_inicio_da_frase_nao_e_dado(linha: str) -> None:
 def test_nome_no_inicio_da_frase_continua_conferido(linha: str, dado: str) -> None:
     achados = conferir_origem(linha, "currículo", montar_origens("dia", "", {}))
     assert [a.item for a in achados.achados] == [dado]
+
+
+def test_sim_mais_novo_desfaz_o_nao() -> None:
+    respostas = (
+        "## 2026-12-16, perguntas sobre as vagas\n\n- Empatia: não. sem exemplo\n\n"
+        "## 2026-12-16, perguntas sobre as vagas\n\n- Empatia: sim. soft skill: não precisa de prova\n"
+    )
+    o = montar_origens(BASE, respostas, PERFIL)
+    assert "Empatia" not in o.negados
+    assert "Empatia" in montar_origens(BASE, respostas.split("\n\n## ", maxsplit=1)[0], PERFIL).negados
+
+
+def test_juntar_vocabularios() -> None:
+    junto = Vocabulario.de_texto("Excel 2024").juntar(Vocabulario.de_texto("Empatia ana@x.invalid"))
+    assert junto.tem_palavra("Empatia") and junto.tem_palavra("Excel")
+    assert "2024" in junto.numeros and "ana@x.invalid" in junto.enderecos

@@ -44,7 +44,15 @@ SO_COMISSAO: tuple[str, ...] = (
     "somente comissao", "apenas comissao", "so comissao", "100% comissionad", "exclusivamente comissionad",
     "ganhos por comissao", "remuneracao por comissao",
 )  # fmt: skip
-PCD: tuple[str, ...] = ("pcd", "pessoa com deficiencia", "pessoas com deficiencia")
+PCD: tuple[str, ...] = (
+    "pcd", "pessoa com deficiencia", "pessoas com deficiencia", "profissionais com deficiencia",
+)  # fmt: skip
+# Vaga só para PcD (decisão do usuário, 2026-12-16): sai para quem disse no formulário que não é PcD.
+_EXCLUSIVA_PCD = re.compile(
+    r"\bexclusiv[ao]s?(?: (?:para|a|aos|as))? "
+    r"(?:pcds?\b|(?:profissionais|pessoas|candidat[oa]s) com deficiencia)"
+    r"|\b(?:pcds?|deficiencia) exclusiv"
+)
 # A frase vai até o fim da sentença; o ponto do milhar ("1.800") não encerra a frase.
 _SALARIO = re.compile(r"(?:salario|remuneracao|bolsa)(?:[^.;\n]|\.(?=\d)){0,60}")
 _REAIS = re.compile(r"r\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?")
@@ -61,6 +69,7 @@ class Criterios:
     palavras_eliminatorias: tuple[str, ...]  # normalizadas
     salario_minimo: float | None
     municipios: Municipios = field(default_factory=dict)  # lista do IBGE, para achar a cidade no título
+    pcd: bool | None = None  # a pessoa é PcD? None = não informou
 
 
 def _textos(valor: object) -> list[str]:
@@ -101,6 +110,7 @@ def criterios_de(perfil: Mapping[str, Any], municipios: Municipios = SEM_MUNICIP
         if isinstance(salario, int | float) and not isinstance(salario, bool)
         else None,
         municipios=municipios,
+        pcd=pcd if isinstance(pcd := perfil.get("pcd"), bool) else None,
     )
 
 
@@ -139,18 +149,41 @@ def salario_informado(vaga: Vaga) -> float | None:
 
 SIGLAS = frozenset(ESTADOS.values())
 # Vaga confidencial (no nome da empresa ou no título) é descartada (decisão do usuário em 2026-12-15).
-CONFIDENCIAL: tuple[str, ...] = ("confidencial", "sigiloso", "sigilosa")
+CONFIDENCIAL: tuple[str, ...] = (
+    "confidencial",
+    "confidenciais",
+    "sigiloso",
+    "sigilosa",
+    "sigilosos",
+    "sigilosas",
+)
+# No nome da empresa, também quando vem colado (ex.: "vagasconfidenciaise").
+_RAIZ_CONFIDENCIAL: tuple[str, ...] = ("confidencia", "sigilos")
 EMPRESA_OCULTA: tuple[str, ...] = ("nao divulgado", "nao divulgada", "nao informado", "nao informada")
 _MODO = r"(presencial|hibrid[oa]|remot[oa]|home[ -]office|teletrabalho)"
 _MODO_NO_TEXTO = (
     re.compile(
-        r"\b(?:modelo|regime|modalidade|formato|forma)(?: de (?:trabalho|atuacao|contratacao))?"
+        # "forma" só com "de trabalho": "suporte de forma remota ou presencial" é tarefa, não modalidade
+        r"\b(?:(?:modelo|regime|modalidade|formato)(?: de (?:trabalho|atuacao|contratacao))?"
+        r"|forma de (?:trabalho|atuacao))"
         rf"\s*:?\s*{_MODO}"
     ),
-    re.compile(rf"\b(?:trabalho|atuacao|vaga|posicao|estagio|jornada)(?: 100%)?(?: em)? {_MODO}"),
+    re.compile(
+        rf"\b(?:trabalh(?:o|ar|am|amos)|atuacao|vaga|posicao|estagio|jornada)(?: 100%)?(?: em)? {_MODO}"
+    ),
     re.compile(rf"\b100% {_MODO}"),
 )
 _MODO_NO_TITULO = re.compile(rf"\b{_MODO}\b")
+# Vaga "remota" que pede presença de vez em quando não é 100% remota (decisão do usuário, 2026-12-16):
+# conta como híbrida. Ex.: técnico de campo, carro próprio, "ida presencial conforme a necessidade".
+_IDA_PRESENCIAL = re.compile(
+    r"\b(?:idas? presencia(?:l|is)|comparecimento presencial|presenca fisica"
+    r"|suporte (?:remoto e |tecnico )?presencial|(?:atendimento|suporte) (?:remoto|online) e presencial"
+    r"|(?:carro|veiculo|automovel|moto) propri[oa]"
+    r"|tecnic[oa] de campo|field service|trabalho de campo|atuacao em campo|atendimento em campo"
+    r"|visitas? (?:tecnicas?|a clientes|aos clientes|externas?|presencia(?:l|is))"
+    r"|disponibilidade para (?:deslocamentos?|viagens?|viajar))\b"
+)
 _LETRAS = r"[^\W\d_]+"
 _UFS = "|".join(sorted(s.lower() for s in SIGLAS))
 # "Santos/SP", "São Paulo / SP" (título e descrição) e "| Campos do Jordão - SP" (só no título).
@@ -177,6 +210,12 @@ def modalidades_no_texto(vaga: Vaga) -> set[str]:
     achadas = {_modo(m.group(1)) for m in _MODO_NO_TITULO.finditer(normalizar(vaga.titulo))}
     descricao = normalizar(vaga.descricao)
     return achadas | {_modo(m.group(1)) for padrao in _MODO_NO_TEXTO for m in padrao.finditer(descricao)}
+
+
+def ida_presencial(vaga: Vaga) -> str:
+    """Trecho que mostra que a vaga pede presença (ex.: "carro proprio"), ou "" se não pede."""
+    achado = _IDA_PRESENCIAL.search(normalizar(f"{vaga.titulo} {vaga.descricao}"))
+    return achado.group() if achado else ""
 
 
 def _nome_da_cidade(trecho: str) -> str:
@@ -249,7 +288,14 @@ class _Juiz:
             self.descarte.append(f"sinal de golpe: '{golpe}'")
         if suspeito := _achar(SUSPEITO, self.texto):
             self.alertas.append(f"sinal suspeito: '{suspeito}' (confira a empresa antes de mandar dados)")
-        if _achar(PCD, self.titulo):
+        if _EXCLUSIVA_PCD.search(self.texto):
+            if self.criterios.pcd is False:
+                self.descarte.append("vaga exclusiva para PcD (pessoa com deficiência), e a pessoa não é PcD")
+            elif self.criterios.pcd is None:
+                self.alertas.append(
+                    "vaga exclusiva para PcD (pessoa com deficiência): o perfil não diz se a pessoa é PcD"
+                )
+        elif _achar(PCD, self.titulo):
             self.alertas.append("vaga afirmativa ou exclusiva para PcD (pessoa com deficiência): confira")
 
     def salario(self) -> None:
@@ -274,7 +320,7 @@ class _Juiz:
 
     def empresa(self) -> None:
         nome = normalizar(self.vaga.empresa)
-        if _achar(CONFIDENCIAL, nome):
+        if any(r in nome for r in _RAIZ_CONFIDENCIAL):
             self.descarte.append(f"empresa confidencial ('{self.vaga.empresa}')")
         elif _achar(CONFIDENCIAL, normalizar(self.vaga.titulo)):
             self.descarte.append("vaga confidencial (no título)")
@@ -297,13 +343,20 @@ class _Juiz:
         if not modos:
             self.alertas.append("modalidade não informada (remoto, híbrido ou presencial?)")
             return
+        presenca = ida_presencial(self.vaga) if "remoto" in modos else ""
+        if presenca:
+            modos = (modos - {"remoto"}) | {"hibrido"}
         aceitas = self.criterios.modalidades
         possiveis = modos & aceitas if aceitas else modos
         if not possiveis:
+            motivo = f' (pede presença: "{presenca}"; não é 100% remota)' if presenca else ""
             self.descarte.append(
                 f"modalidade {'/'.join(sorted(modos))} fora das aceitas ({', '.join(sorted(aceitas))})"
+                + motivo
             )
             return
+        if presenca:
+            self.alertas.append(f'diz remoto, mas pede presença ("{presenca}"): conta como híbrida')
         if "remoto" in possiveis:
             return  # pode ser remota (se houver dúvida, o alerta acima já avisa): a cidade não decide
         self.cidade("/".join(sorted(possiveis - {"remoto"})))

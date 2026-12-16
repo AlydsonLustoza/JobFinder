@@ -1,6 +1,13 @@
 from typing import Any
 
-from jobfinder.dominio.perfil import cargos_desejados, linhas_do_resumo, validar_perfil
+import pytest
+
+from jobfinder.dominio.perfil import (
+    cargos_desejados,
+    linhas_do_resumo,
+    modalidades_da_busca,
+    validar_perfil,
+)
 
 PERFIL_OK: dict[str, Any] = {
     "nome": "Ana Lima",
@@ -84,3 +91,19 @@ def test_resumo_de_perfil_vazio() -> None:
     assert "Salário mínimo: (não informado)" in texto
     assert "Idiomas além do português: nenhum" in texto
     assert "Cidades para híbrido/presencial: Recife" in texto
+
+
+@pytest.mark.parametrize(
+    ("aceitas", "esperado"),
+    [
+        (["remoto"], {"remoto"}),
+        (["remoto", "hibrido"], {"remoto", "hibrido"}),
+        (["presencial", "hibrido", "remoto"], set()),  # aceita todas: sem filtro
+        ([], set()),
+        (["remoto", "outra"], {"remoto"}),
+        ("remoto", set()),  # formato errado: sem filtro
+    ],
+)
+def test_modalidades_da_busca(aceitas: object, esperado: set[str]) -> None:
+    assert modalidades_da_busca({"preferencias": {"modalidades_aceitas": aceitas}}) == esperado
+    assert modalidades_da_busca({}) == frozenset()

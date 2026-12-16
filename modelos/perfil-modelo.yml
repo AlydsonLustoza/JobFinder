@@ -41,6 +41,8 @@ equipamento:                 # só importa se aceitar remoto
   computador: ""
   internet: ""
 palavras_eliminatorias: []
+pcd: null                    # pessoa com deficiência? true, false ou null (não informou). Vaga exclusiva
+                             # para PcD sai para quem respondeu false
 palavras_chave: []           # habilidades reais da pessoa, usadas na busca e na nota
 requisitos_que_nao_tem: []   # o que a pessoa disse que não sabe; não perguntar de novo
 pendencias: []               # o que ainda falta perguntar

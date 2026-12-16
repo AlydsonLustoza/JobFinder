@@ -44,6 +44,19 @@ class TestGupy:
         nav = NavegadorFalso({url: pagina_gupy([ITEM_GUPY])})
         assert len(gupy.FonteGupy().buscar(nav, "auxiliar administrativo")) == 1
 
+    def test_filtro_de_modalidade(self) -> None:
+        url = gupy.endereco("atendente", frozenset({"remoto", "hibrido"}))
+        assert url == (
+            "https://portal.gupy.io/job-search/term=atendente"
+            "&workplaceTypes%5B%5D=hybrid&workplaceTypes%5B%5D=remote"
+        )
+        nav = NavegadorFalso({url: pagina_gupy([ITEM_GUPY])})
+        assert len(gupy.FonteGupy().buscar(nav, "atendente", frozenset({"remoto", "hibrido"}))) == 1
+
+    def test_pagina(self) -> None:
+        assert gupy.endereco("atendente", pagina=1).endswith("term=atendente")
+        assert gupy.endereco("atendente", frozenset({"remoto"}), 2).endswith("remote&page=2")
+
 
 class Test99jobs:
     def test_interpreta_cartao(self) -> None:
@@ -71,6 +84,15 @@ class Test99jobs:
         url = "https://www.99jobs.com/opportunities/filtered_search?search%5Bterm%5D=atendente"
         nav = NavegadorFalso({url: PAGINA_99JOBS})
         assert len(n99jobs.Fonte99jobs().buscar(nav, "atendente")) == 1
+
+    def test_filtro_de_modalidade(self) -> None:
+        url = n99jobs.endereco("atendente", frozenset({"remoto"}))
+        assert url.endswith("search%5Bterm%5D=atendente&search%5Bacting_mode%5D%5B%5D=remote")
+        nav = NavegadorFalso({url: PAGINA_99JOBS})
+        assert len(n99jobs.Fonte99jobs().buscar(nav, "atendente", frozenset({"remoto"}))) == 1
+
+    def test_pagina(self) -> None:
+        assert n99jobs.endereco("atendente", pagina=3).endswith("term%5D=atendente&page=3")
 
 
 def test_fontes_cadastradas() -> None:

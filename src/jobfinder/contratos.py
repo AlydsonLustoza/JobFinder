@@ -24,8 +24,16 @@ class FonteDeVagas(Protocol):
     @property
     def nome(self) -> str: ...
 
-    def buscar(self, navegador: Navegador, termo: str) -> list[Vaga]:
-        """Busca um termo (só a primeira página). Levanta ErroDaFonte."""
+    def buscar(
+        self,
+        navegador: Navegador,
+        termo: str,
+        modalidades: frozenset[str] = frozenset(),
+        pagina: int = 1,
+    ) -> list[Vaga]:
+        """Busca um termo, uma página por chamada (``pagina`` começa em 1). ``modalidades``
+        (remoto, hibrido, presencial) vira filtro do próprio site; vazio = sem filtro.
+        Levanta ErroDaFonte."""
         ...
 
 

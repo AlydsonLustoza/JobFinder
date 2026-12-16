@@ -1,7 +1,7 @@
 """Robô da Gupy: página pública de busca do portal (portal.gupy.io).
 
 A página traz as vagas em formato de dados, no bloco __NEXT_DATA__
-(props.pageProps.initialJobList.data), 12 por página. Só a primeira página é lida,
+(props.pageProps.initialJobList.data), 12 por página (&page=N para as seguintes),
 e nunca os endereços internos da Gupy.
 """
 
@@ -21,6 +21,7 @@ BUSCA = "https://portal.gupy.io/job-search/term={termo}"
 _DADOS = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 
 MODALIDADE = {"remote": "remoto", "hybrid": "hibrido", "on-site": "presencial"}
+_FILTRO = {nosso: deles for deles, nosso in MODALIDADE.items()}
 CONTRATO = {
     "vacancy_type_effective": "CLT",
     "vacancy_legal_entity": "PJ",
@@ -63,6 +64,12 @@ def _vaga(item: Mapping[str, Any], pagina_busca: str) -> Vaga:
     )
 
 
+def endereco(termo: str, modalidades: frozenset[str] = frozenset(), pagina: int = 1) -> str:
+    """Endereço da busca; cada modalidade vira um filtro workplaceTypes[] do site."""
+    filtros = "".join(f"&workplaceTypes%5B%5D={_FILTRO[m]}" for m in sorted(modalidades) if m in _FILTRO)
+    return BUSCA.format(termo=quote(termo)) + filtros + (f"&page={pagina}" if pagina > 1 else "")
+
+
 def interpretar(pagina: str, pagina_busca: str) -> list[Vaga]:
     """Extrai as vagas do HTML da página de busca. Função pura (sem rede)."""
     achado = _DADOS.search(pagina)
@@ -81,6 +88,12 @@ def interpretar(pagina: str, pagina_busca: str) -> list[Vaga]:
 class FonteGupy:
     nome = NOME
 
-    def buscar(self, navegador: Navegador, termo: str) -> list[Vaga]:
-        url = BUSCA.format(termo=quote(termo))
+    def buscar(
+        self,
+        navegador: Navegador,
+        termo: str,
+        modalidades: frozenset[str] = frozenset(),
+        pagina: int = 1,
+    ) -> list[Vaga]:
+        url = endereco(termo, modalidades, pagina)
         return interpretar(navegador.pegar(url), url)

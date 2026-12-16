@@ -17,8 +17,16 @@ class FonteFalsa:
     nome: str = "falsa"
     erros: dict[str, ErroDaFonte] = field(default_factory=dict)
     termos_buscados: list[str] = field(default_factory=list)
+    modalidades_pedidas: set[frozenset[str]] = field(default_factory=set)
 
-    def buscar(self, navegador: Navegador, termo: str) -> list[Vaga]:
+    def buscar(
+        self,
+        navegador: Navegador,
+        termo: str,
+        modalidades: frozenset[str] = frozenset(),
+        pagina: int = 1,
+    ) -> list[Vaga]:
+        self.modalidades_pedidas.add(modalidades)
         self.termos_buscados.append(termo)
         if termo in self.erros:
             raise self.erros[termo]
@@ -31,6 +39,18 @@ def rodar(fonte: FonteFalsa, armazem: ArmazemEmMemoria, termos: list[str]) -> st
     fontes: dict[str, FonteDeVagas] = {fonte.nome: fonte}
     [r] = rodar_busca(fontes, NavegadorFalso, armazem, termos, hoje=HOJE, agora=lambda: AGORA)
     return r.descrever()
+
+
+def test_passa_as_modalidades_para_a_fonte() -> None:
+    fonte = FonteFalsa()
+    fontes: dict[str, FonteDeVagas] = {fonte.nome: fonte}
+    rodar_busca(
+        fontes, NavegadorFalso, ArmazemEmMemoria(), ["a"], hoje=HOJE, modalidades=frozenset({"remoto"})
+    )
+    assert fonte.modalidades_pedidas == {frozenset({"remoto"})}
+    sem = FonteFalsa()
+    rodar(sem, ArmazemEmMemoria(), ["a"])
+    assert sem.modalidades_pedidas == {frozenset()}
 
 
 def test_junta_termos_e_tira_repetidas() -> None:
@@ -91,3 +111,43 @@ def test_sem_limite_diario_roda_duas_vezes() -> None:
         )
         assert r.pulada is None
     assert fonte.termos_buscados == ["a", "a"]
+
+
+@dataclass
+class FontePaginada:
+    """Páginas fixas por número; pedidos guarda as páginas pedidas."""
+
+    paginas: dict[int, list[str]]
+    nome: str = "paginada"
+    pedidos: list[int] = field(default_factory=list)
+
+    def buscar(
+        self,
+        navegador: Navegador,
+        termo: str,
+        modalidades: frozenset[str] = frozenset(),
+        pagina: int = 1,
+    ) -> list[Vaga]:
+        self.pedidos.append(pagina)
+        return [
+            Vaga(f"p:{i}", self.nome, i, "E", f"https://v/{i}", "p") for i in self.paginas.get(pagina, [])
+        ]
+
+
+def _paginada(paginas: dict[int, list[str]], maximo: int) -> tuple[FontePaginada, int]:
+    fonte = FontePaginada(paginas)
+    armazem = ArmazemEmMemoria()
+    fontes: dict[str, FonteDeVagas] = {fonte.nome: fonte}
+    rodar_busca(fontes, NavegadorFalso, armazem, ["a"], hoje=HOJE, paginas=maximo)
+    return fonte, len(armazem.brutos["paginada"])
+
+
+def test_le_varias_paginas_ate_o_maximo() -> None:
+    fonte, total = _paginada({1: ["1", "2"], 2: ["3", "4"], 3: ["5", "6"], 4: ["7", "8"]}, 3)
+    assert (fonte.pedidos, total) == ([1, 2, 3], 6)
+
+
+def test_para_na_pagina_menor_ou_sem_novidade() -> None:
+    assert _paginada({1: ["1", "2"], 2: ["3"], 3: ["4", "5"]}, 3)[0].pedidos == [1, 2]
+    assert _paginada({1: ["1", "2"], 2: ["1", "2"], 3: ["4", "5"]}, 3)[0].pedidos == [1, 2]
+    assert _paginada({}, 3)[0].pedidos == [1]

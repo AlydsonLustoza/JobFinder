@@ -33,7 +33,10 @@ _EMAIL_OU_SITE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?:https?://|www\.)\S
 _NUMERO = re.compile(r"\d+(?:[.,/:-]\d+)*")
 _PALAVRA = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
 # "- Excel avançado: não." (resposta negativa gravada por `jf.py responder` ou `jf.py confirmar`)
-_RESPOSTA_NAO = re.compile(r"^\s*-\s*(.+?):\s*n[ãa]o\b", re.IGNORECASE)
+# O item vai até o primeiro ":" (o detalhe pode ter "não", como em "- X: sim. detalhe: não precisa").
+_RESPOSTA_NAO = re.compile(r"^\s*-\s*([^:]+?):\s*n[ãa]o\b", re.IGNORECASE)
+# "- Excel avançado: sim." (resposta positiva: desfaz um "não" anterior sobre o mesmo item)
+_RESPOSTA_SIM = re.compile(r"^\s*-\s*([^:]+?):\s*sim\b", re.IGNORECASE)
 _TITULO_DE_BLOCO = re.compile(r"^##\s+(.+)$")
 
 _SUFIXOS_TEXTO = """
@@ -116,6 +119,14 @@ class Vocabulario:
             siglas=frozenset(_sem_acento(p) for p in palavras),
         )
 
+    def juntar(self, outro: "Vocabulario") -> "Vocabulario":
+        return Vocabulario(
+            raizes=self.raizes | outro.raizes,
+            numeros=self.numeros | outro.numeros,
+            enderecos=self.enderecos | outro.enderecos,
+            siglas=self.siglas | outro.siglas,
+        )
+
     def tem_palavra(self, palavra: str) -> bool:
         if palavra.isupper() and len(palavra) <= 4:  # sigla curta (SAP, CNH, RH): só igual
             return _sem_acento(palavra) in self.siglas
@@ -172,7 +183,8 @@ def _blocos_de_respostas(texto: str) -> list[tuple[str, list[str]]]:
 
 def montar_origens(curriculo_base: str, respostas: str, perfil: Mapping[str, Any]) -> Origens:
     """Junta as origens aceitas. Linhas de resposta "não" (``- X: não.``) não valem como origem:
-    viram itens negados, assim como ``requisitos_que_nao_tem`` do perfil."""
+    viram itens negados, assim como ``requisitos_que_nao_tem`` do perfil. Um "sim" mais novo sobre o
+    mesmo item (``- X: sim.``) desfaz o "não": vale a resposta mais recente."""
     formulario = " ".join(v for campo in CAMPOS_DO_FORMULARIO for v in _valores(perfil.get(campo)))
     negados: list[str] = [str(n) for n in _valores(perfil.get("requisitos_que_nao_tem"))]
     blocos: list[BlocoDeRespostas] = []
@@ -181,8 +193,11 @@ def montar_origens(curriculo_base: str, respostas: str, perfil: Mapping[str, Any
         for linha in linhas:
             if achado := _RESPOSTA_NAO.match(linha):
                 negados.append(achado.group(1).strip())
-            else:
-                aceitas.append(linha)
+                continue
+            if achado := _RESPOSTA_SIM.match(linha):
+                sim = normalizar(achado.group(1))
+                negados = [n for n in negados if normalizar(n) != sim]
+            aceitas.append(linha)
         blocos.append(BlocoDeRespostas(rodada, Vocabulario.de_texto("\n".join(aceitas))))
     return Origens(
         base=Vocabulario.de_texto(curriculo_base + "\n" + formulario),
