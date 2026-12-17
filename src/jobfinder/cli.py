@@ -269,11 +269,6 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
                 f" em {recorte.estado}" if recorte.estado else "",
             )
     config = ler_configuracao(repo.raiz)
-    if not config.limite_diario:
-        log.warning(
-            "Atenção: limite de uma busca por dia DESLIGADO (modo de desenvolvimento, "
-            "[tool.jobfinder] limite_diario = false). Religue antes de usar com pessoas reais."
-        )
     armazem = _armazem(pasta_vagas)
     sessao = criar_sessao()
     log.info(
@@ -287,7 +282,6 @@ def _buscar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
             armazem,
             termos,
             hoje=date.today(),
-            limite_diario=config.limite_diario,
             recortes=recortes,
             paginas=config.paginas_por_cargo,
         )

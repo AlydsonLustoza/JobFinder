@@ -206,6 +206,47 @@ class TestNota:
         assert (nota.pontos, nota.valor, nota.status) == (None, None, "perguntar")
         assert [r.nome for r in nota.incertos] == ["Recrutamento"]
 
+    def test_incerto_que_nao_muda_o_resultado_nao_vira_pergunta(self) -> None:
+        """Sem o curso pedido (metade dos obrigatórios), nem com "sim" no incerto a vaga passa de 60:
+        fica abaixo agora, sem perguntar (decisão do usuário, 2026-12-17)."""
+        requisitos = [
+            {"nome": "Rotinas de RH", "obrigatorio": True, "situacao": "nao_tem"},
+            {"nome": "Recrutamento", "obrigatorio": True, "situacao": "incerto"},
+        ]
+        nota = nota_de(dados_ia(requisitos=requisitos))
+        assert nota.incertos == () and nota.status == "verificar"
+        assert nota.valor == 60 and not nota.boa
+        assert any(
+            "mesmo com 'sim' em todos os requisitos incertos (1), a nota seria no máximo 60" in a
+            for a in nota.alertas
+        )
+
+    def test_curso_obrigatorio_diferente_zera_a_nota(self) -> None:
+        """Curso específico obrigatório é requisito básico: outro curso = nota 0, sem perguntas."""
+        requisitos = [
+            {"nome": "Cursando Design", "obrigatorio": True, "situacao": "nao_tem"},
+            {"nome": "Figma", "obrigatorio": True, "situacao": "incerto"},
+            {"nome": "Excel intermediário", "obrigatorio": False, "situacao": "tem"},
+        ]
+        nota = nota_de(dados_ia(requisitos=requisitos))
+        assert (nota.valor, nota.incertos, nota.boa) == (0, (), False)
+        assert any("curso exigido (Cursando Design) não é o da pessoa: nota 0" in a for a in nota.alertas)
+
+    def test_curso_desejavel_diferente_so_tira_pontos(self) -> None:
+        requisitos = [
+            {"nome": "Cursando Design", "obrigatorio": False, "situacao": "nao_tem"},
+            {"nome": "Excel intermediário", "obrigatorio": True, "situacao": "tem"},
+        ]
+        nota = nota_de(dados_ia(requisitos=requisitos))
+        assert nota.valor is not None and nota.valor > 0
+
+    def test_cargo_fraco_tambem_nao_vira_pergunta(self) -> None:
+        requisitos = [{"nome": "Recrutamento", "obrigatorio": False, "situacao": "incerto"}]
+        nota = nota_de(
+            dados_ia(requisitos=requisitos, cargo=1), filtro_av=Avaliacao(replace(VAGA, empresa=""))
+        )
+        assert nota.incertos == () and nota.valor is not None and nota.valor <= 60
+
     def test_resposta_da_pessoa_vale_mais_que_a_ia(self) -> None:
         requisitos = [
             {"nome": "Recrutamento", "obrigatorio": True, "situacao": "incerto"},
@@ -480,7 +521,10 @@ def test_cursos_pedidos(requisito: str, cursos: list[str], afins: bool) -> None:
         ("Cursando Psicologia", "tem", "tem"),  # a IA achou no currículo base (ex.: segundo curso)
         ("Estudante de Administração", "incerto", "tem"),
         ("Graduação em Administração de Empresas", "nao_tem", "tem"),
-        ("Graduação em Economia, Contabilidade e afins", "incerto", "incerto"),  # afins: a IA decide
+        ("Graduação em Economia, Contabilidade e afins", "incerto", "tem"),  # mesma área (negócios)
+        ("Cursando Ciência da Computação e áreas correlatas", "incerto", "nao_tem"),  # outra área
+        ("Cursando Oceanografia e afins", "incerto", "nao_tem"),  # Cine Brasil: outra área (053)
+        ("Cursando Zorbologia e afins", "incerto", "incerto"),  # fora da Cine Brasil: a IA decide
         ("Cursando ensino superior", "incerto", "incerto"),
         ("Excel", "incerto", "incerto"),
     ],

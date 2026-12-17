@@ -1,7 +1,8 @@
 """Trava contra invenção (seção 8.2 do plano): todo dado do texto gerado precisa ter origem.
 
 Origens aceitas, em pé de igualdade: o curriculo-base.md, as respostas da pessoa (entrada/respostas.md)
-e o que ela preencheu no formulário (contato, escolaridade, idiomas, disponibilidade do perfil.yml).
+e o que ela preencheu no formulário (contato, escolaridade, idiomas, disponibilidade e preferências do
+perfil.yml).
 
 O que o script confere (regra fixa, sem IA):
 - **números e datas** (ex.: 2024, 03/2024, telefone): têm de aparecer nas origens;
@@ -66,8 +67,8 @@ cada todo toda todos todas outro outra outros outras qual quais porque pois pore
 uso usei usou usava usa fiz fez faz fui foi era sou assunto tem tinha teve possui
 criou criei trabalhou trabalhei atuou atuei ajudou ajudei cuidou cuidei organizou organizei participou
 nome linguagem linguagens framework frameworks biblioteca bibliotecas versionamento ambiente metodo metodos
-metodologia metodologias codigo tecnologia tecnologias
-esses essas aquele aquela aqueles aquelas nosso nossa nossos nossas ele ela eles elas me lhe
+metodologia metodologias codigo tecnologia tecnologias contrato contratos aceito aceita aceitas
+inclui incluindo esses essas aquele aquela aqueles aquelas nosso nossa nossos nossas ele ela eles elas me lhe
 """
 
 
@@ -155,7 +156,11 @@ class Origens:
         return next((b.rodada for b in self.respostas if achar(b.vocabulario)), None)
 
 
-CAMPOS_DO_FORMULARIO = ("nome", "contato", "localizacao", "escolaridade", "idiomas", "disponibilidade")
+# "preferencias" (cidades, contratos, modalidades): o que a pessoa marcou no formulário também é origem,
+# para o objetivo do currículo base poder dizer "presencial em Belém ou Ananindeua" (2026-12-17).
+CAMPOS_DO_FORMULARIO = (
+    "nome", "contato", "localizacao", "escolaridade", "idiomas", "disponibilidade", "preferencias",
+)  # fmt: skip
 
 
 def _valores(dado: object) -> Iterable[str]:

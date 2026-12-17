@@ -151,6 +151,25 @@ def test_dados_do_curriculo_escolaridade_e_idiomas() -> None:
     }
 
 
+def test_dados_do_curriculo_com_travessao_e_conclusao_prevista() -> None:
+    """Formato comum de currículo feito no Word: travessão em vez de hífen, "Conclusão prevista"
+    e o nível do idioma colado ao nome. Antes, a cidade vinha de "Escola-PA" dos cursos."""
+    texto = (
+        "Ana Ficticia\nBelém – PA  |  (91) 99999-0000\nRESUMO PROFISSIONAL\nTexto.\n"
+        "FORMAÇÃO ACADÊMICA\n"
+        "Bacharelado em Arquivologia – Universidade Federal X (UFX). Conclusão prevista: dezembro/2029.\n"
+        "CURSOS\nAuxiliar Administrativo – Escola-PA, 1.000 h.\n"
+        "IDIOMAS\nInglês avançado – Escola de Idiomas Z.\n"
+    )
+    dados = f.dados_do_curriculo(texto)
+    assert (dados["localizacao.cidade"], dados["localizacao.estado"]) == ("Belém", "PA")
+    assert dados["escolaridade.nivel"] == "superior_cursando"
+    assert dados["escolaridade.curso"] == "Arquivologia"
+    assert dados["escolaridade.instituicao"] == "Universidade Federal X (UFX)"
+    assert dados["escolaridade.conclusao"] == "2029"
+    assert dados["idiomas"] == [{"idioma": "Inglês", "nivel": "avancado"}]
+
+
 @pytest.mark.parametrize(
     ("linha", "nivel"),
     [

@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 import yaml
 
+from jobfinder.dominio.cursos import area_correlata, mesmo_curso
 from jobfinder.dominio.descricao import clareza, empresa_identificada, enxugar
 from jobfinder.dominio.erros import EntradaInvalida
 from jobfinder.dominio.filtros import Avaliacao, salario_informado
@@ -256,16 +257,6 @@ def cursos_pedidos(requisito: str) -> tuple[list[str], bool]:
     return [c for c in cursos if c and c not in _DE_LIGACAO and not _GENERICOS.match(c)], afins
 
 
-def _palavras_do_curso(curso: str) -> set[str]:
-    return {p for p in curso.split() if p not in _DE_LIGACAO}
-
-
-def _mesmo_curso(pedido: str, da_pessoa: str) -> bool:
-    """'administracao' e 'administracao de empresas' são o mesmo curso; 'psicologia' e 'administracao' não."""
-    a, b = _palavras_do_curso(pedido), _palavras_do_curso(da_pessoa)
-    return bool(a) and bool(b) and (a <= b or b <= a)
-
-
 @dataclass(frozen=True, slots=True)
 class Saberes:
     """O que a pessoa já disse ter ou não ter (nomes normalizados). Vale mais que a leitura da IA.
@@ -278,14 +269,20 @@ class Saberes:
     def situacao_do_curso(self, requisito: Requisito) -> Situacao | None:
         """Curso pedido pela vaga contra o curso do perfil, sem IA: o mesmo curso = tem; outro curso =
         não tem, mas só quando a IA não achou o curso no currículo base (a pessoa pode ter um técnico
-        além da faculdade). None (vale a IA) se o requisito não nomeia curso, se o perfil não diz o curso
-        ou se a vaga aceita áreas afins e o curso da pessoa não está na lista."""
+        além da faculdade). Se a vaga aceita áreas afins, decide a tabela de áreas (``cursos.AREAS``):
+        mesma área = tem, outra área = não tem. None (vale a IA) se o requisito não nomeia curso, se o
+        perfil não diz o curso ou se a tabela não conhece um dos cursos."""
         cursos, afins = cursos_pedidos(requisito.nome)
         if not cursos or not self.curso:
             return None
-        if any(_mesmo_curso(c, self.curso) for c in cursos):
+        if any(mesmo_curso(c, self.curso) for c in cursos):
             return "tem"
-        return None if afins or requisito.situacao == "tem" else "nao_tem"
+        if requisito.situacao == "tem":
+            return None
+        if afins:
+            correlata = area_correlata(cursos, self.curso)
+            return None if correlata is None else ("tem" if correlata else "nao_tem")
+        return "nao_tem"
 
     def situacao(self, requisito: Requisito) -> Situacao:
         """Nome igual vale primeiro. Depois, o mesmo assunto com nível: quem tem um nível atende a pedido
@@ -478,8 +475,40 @@ def calcular_nota(filtro: Avaliacao, ia: AvaliacaoIA, perfil: Mapping[str, Any],
     incertos = tuple(r for r, s in situacoes if s == "incerto")
     if descarte:
         return Nota(vaga, None, None, tuple(descarte), tuple(alertas))
+    # Curso específico obrigatório é requisito básico (decisão do usuário, 2026-12-17): outro curso
+    # torna a vaga impossível, então a nota vai a zero, sem perguntas.
+    cursos_errados = [
+        r.nome for r, s in situacoes if s == "nao_tem" and r.obrigatorio and cursos_pedidos(r.nome)[0]
+    ]
+    if cursos_errados:
+        alertas.append(
+            f"curso exigido ({'; '.join(cursos_errados)}) não é o da pessoa: nota 0, sem perguntas"
+        )
+        pontos, _, _ = _pontuar(filtro, ia, situacoes)
+        return Nota(vaga, pontos, 0, (), tuple(alertas))
     if incertos:
-        return Nota(vaga, None, None, (), tuple(alertas), incertos)
+        # Só pergunta o que pode mudar o resultado (decisão do usuário, 2026-12-17): se nem com "sim"
+        # em todos os incertos a vaga passa de NOTA_BOA, ela fica abaixo agora, sem perguntas.
+        melhor = [(r, "tem" if s == "incerto" else s) for r, s in situacoes]
+        pontos, valor, _ = _pontuar(filtro, ia, melhor)
+        if valor > NOTA_BOA:
+            return Nota(vaga, None, None, (), tuple(alertas), incertos)
+        alertas.append(
+            f"mesmo com 'sim' em todos os requisitos incertos ({len(incertos)}), "
+            f"a nota seria no máximo {valor}: não conta como boa, então não há perguntas sobre esta vaga"
+        )
+        return Nota(vaga, pontos, valor, (), tuple(alertas))
+    pontos, valor, limite = _pontuar(filtro, ia, situacoes)
+    if limite:
+        alertas.append(limite)
+    return Nota(vaga, pontos, valor, (), tuple(alertas))
+
+
+def _pontuar(
+    filtro: Avaliacao, ia: AvaliacaoIA, situacoes: Sequence[tuple[Requisito, Situacao]]
+) -> tuple[Pontos, int, str]:
+    """Pontos, nota e o alerta do limite de 60 (vazio se não se aplica), sem requisitos incertos."""
+    vaga = filtro.vaga
     pontos = Pontos(
         cargo=ia.cargo,
         requisitos=_pontos_de_requisitos(situacoes),
@@ -490,15 +519,16 @@ def calcular_nota(filtro: Avaliacao, ia: AvaliacaoIA, perfil: Mapping[str, Any],
         clareza=clareza(vaga),
     )
     valor = pontos.total
-    obrigatorios = [s for r, s in situacoes if r.obrigatorio]
-    if obrigatorios and len(faltam) * 2 >= len(obrigatorios) and valor > NOTA_BOA:
+    faltam = sum(1 for r, s in situacoes if s == "nao_tem" and r.obrigatorio)
+    obrigatorios = sum(1 for r, _ in situacoes if r.obrigatorio)
+    if obrigatorios and faltam * 2 >= obrigatorios and valor > NOTA_BOA:
         # decisão do usuário (2026-12-16): sem metade ou mais dos obrigatórios, a chance é pequena
-        valor = NOTA_BOA
-        alertas.append(
-            f"não tem {len(faltam)} de {len(obrigatorios)} requisitos obrigatórios: "
+        limite = (
+            f"não tem {faltam} de {obrigatorios} requisitos obrigatórios: "
             f"nota limitada a {NOTA_BOA} (não conta como boa)"
         )
-    return Nota(vaga, pontos, valor, (), tuple(alertas))
+        return pontos, NOTA_BOA, limite
+    return pontos, valor, ""
 
 
 # ---- perguntas agrupadas -------------------------------------------------------------------------------

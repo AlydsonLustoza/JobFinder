@@ -110,7 +110,7 @@ def test_buscar_de_teste(
     assert "2 vagas no total, 2 novas" in texto
     assert (saida / "vagas" / "vagas.csv").exists()
     assert rodar(tmp_path, "buscar", "--teste", "atendente", "--saida", str(saida)) == 0
-    assert "já rodou hoje" in capsys.readouterr().out
+    assert "gupy: 1 vagas" in capsys.readouterr().out  # sem limite de uma busca por dia
 
 
 def test_buscar_da_pessoa(
@@ -178,18 +178,6 @@ def test_erro_inesperado_nao_mostra_stack_trace(
     assert "Traceback" not in saida
     assert rodar(tmp_path, "--debug", "lista") == 2
     assert "detalhe interno" in capsys.readouterr().out
-
-
-def test_buscar_sem_limite_diario(
-    tmp_path: Path, internet_falsa: SessaoFalsa, capsys: pytest.CaptureFixture[str]
-) -> None:
-    (tmp_path / "pyproject.toml").write_text("[tool.jobfinder]\nlimite_diario = false\n", encoding="utf-8")
-    saida = tmp_path / "teste"
-    for _ in range(2):
-        assert rodar(tmp_path, "buscar", "--teste", "atendente", "--saida", str(saida)) == 0
-        texto = capsys.readouterr().out
-        assert "limite de uma busca por dia DESLIGADO" in texto
-        assert "gupy: 1 vagas" in texto
 
 
 def test_formulario_e_preferencias(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

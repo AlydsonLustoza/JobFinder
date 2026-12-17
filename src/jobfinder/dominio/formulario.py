@@ -267,7 +267,7 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _TELEFONE = re.compile(r"\(?\b\d{2}\)?\s?9?\s?\d{4}[-\s]?\d{4}\b")
 _LINKEDIN = re.compile(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[\w%-]+/?", re.IGNORECASE)
 _CIDADE_UF = re.compile(
-    r"([A-ZÀ-Ú][\wÀ-ú]+(?:[ \t]+(?:d[aeo]s?[ \t]+)?[A-ZÀ-Ú][\wÀ-ú]+)*)[ \t]*[-/][ \t]*([A-Z]{2})\b"
+    r"([A-ZÀ-Ú][\wÀ-ú]+(?:[ \t]+(?:d[aeo]s?[ \t]+)?[A-ZÀ-Ú][\wÀ-ú]+)*)[ \t]*[-–—/][ \t]*([A-Z]{2})\b"
 )
 
 
@@ -283,7 +283,15 @@ _SECOES_DO_CURRICULO = frozenset(
 )  # fmt: skip
 _ESCOLARIDADE_TITULOS = ("formacao", "formacao academica", "escolaridade", "educacao")
 _IDIOMAS_TITULOS = ("idiomas", "linguas")
-_CURSANDO = re.compile(r"\b(cursando|em andamento|em curso|previsao|trancad\w*|incomplet\w*)\b")
+_CURSANDO = re.compile(r"\b(cursando|em andamento|em curso|previsao|previst\w*|trancad\w*|incomplet\w*)\b")
+# Partes de uma linha de formação: vírgula, barra vertical, ponto e vírgula, hífen ou travessão entre
+# espaços, e o ponto antes de "Conclusão prevista..." (sem quebrar abreviações como "Univ. Federal").
+_PARTES_FORMACAO = re.compile(
+    r"\s*[,|;]\s*|\s+[-–—]\s+|\.\s+(?=(?:conclus|previs|cursando|in[ií]cio|t[eé]rmino))", re.IGNORECASE
+)
+_GRAU_NO_CURSO = re.compile(
+    r"^(?:bacharelado|licenciatura|gradua[cç][aã]o|tecn[oó]logo)\s+em\s+", re.IGNORECASE
+)
 _CONCLUIDO = re.compile(r"\b(conclu\w*|complet\w*|formad[oa])\b")
 _POS = re.compile(r"\b(pos[- ]graduacao|mba|especializacao|mestrado|doutorado)\b")
 _SUPERIOR = re.compile(
@@ -334,9 +342,9 @@ def _escolaridade(texto: str) -> dict[str, Any]:
     if not nivel:
         return {}
     valores: dict[str, Any] = {"escolaridade.nivel": nivel}
-    partes = [p.strip(" .") for p in re.split(r"\s*[,|;]\s*|\s+-\s+", linhas[0]) if p.strip(" .")]
+    partes = [p.strip(" .") for p in _PARTES_FORMACAO.split(linhas[0]) if p.strip(" .")]
     if nivel != "medio" and partes and not _ESCOLA.search(normalizar(partes[0])):
-        valores["escolaridade.curso"] = partes[0]
+        valores["escolaridade.curso"] = _GRAU_NO_CURSO.sub("", partes[0])
     if escola := next((p for p in partes if _ESCOLA.search(normalizar(p))), ""):
         valores["escolaridade.instituicao"] = escola
     if anos := [a.group(0) for a in _ANO.finditer(linhas[0])]:
@@ -400,7 +408,9 @@ def _ler_idiomas(texto: str) -> list[dict[str, str]]:
         if len(niveis) != 1:
             raise ValueError(item)
         nome = re.split(r"\s*[-–:(]\s*|\s+(?=\S+$)", item.strip(), maxsplit=1)[0].strip()
-        if normalizar(nome) in NIVEIS_IDIOMA or not nome:
+        # "Inglês avançado – Escola X": o nível vem colado ao nome
+        nome = " ".join(p for p in nome.split() if normalizar(p) not in NIVEIS_IDIOMA)
+        if not nome:
             raise ValueError(item)
         idiomas.append({"idioma": nome[0].upper() + nome[1:], "nivel": niveis[0]})
     return idiomas

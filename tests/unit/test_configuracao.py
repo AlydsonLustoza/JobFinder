@@ -15,12 +15,12 @@ def escrever(tmp_path: Path, texto: str) -> Path:
     return tmp_path
 
 
-def test_sem_arquivo_vale_o_padrao_seguro(tmp_path: Path) -> None:
-    assert ler_configuracao(tmp_path) == Configuracao(limite_diario=True)
+def test_sem_arquivo_vale_o_padrao(tmp_path: Path) -> None:
+    assert ler_configuracao(tmp_path) == Configuracao()
 
 
-def test_sem_secao_vale_o_padrao_seguro(tmp_path: Path) -> None:
-    assert ler_configuracao(escrever(tmp_path, "[project]\nname = 'x'\n")).limite_diario is True
+def test_sem_secao_vale_o_padrao(tmp_path: Path) -> None:
+    assert ler_configuracao(escrever(tmp_path, "[project]\nname = 'x'\n")) == Configuracao()
 
 
 def test_paginas_por_cargo(tmp_path: Path) -> None:
@@ -31,17 +31,10 @@ def test_paginas_por_cargo(tmp_path: Path) -> None:
     )
 
 
-def test_limite_desligado(tmp_path: Path) -> None:
-    assert (
-        ler_configuracao(escrever(tmp_path, "[tool.jobfinder]\nlimite_diario = false\n")).limite_diario
-        is False
-    )
-
-
 @pytest.mark.parametrize(
     "texto",
     [
-        '[tool.jobfinder]\nlimite_diario = "nao"\n',
+        "[tool.jobfinder]\nlimite_diario = false\n",  # opção removida em 2026-12-17
         "[tool.jobfinder]\noutra = 1\n",
         "[tool.jobfinder\n",
         "[tool]\njobfinder = 3\n",
@@ -56,11 +49,10 @@ def test_configuracao_invalida(tmp_path: Path, texto: str) -> None:
         ler_configuracao(escrever(tmp_path, texto))
 
 
-def test_sem_limite_diario_roda_de_novo_no_mesmo_dia() -> None:
-    estado = EstadoFonte(ultima_rodada="2026-12-15")
-    assert motivo_para_pular(estado, HOJE, limite_diario=False) is None
+def test_roda_de_novo_no_mesmo_dia() -> None:
+    assert motivo_para_pular(EstadoFonte(ultima_rodada="2026-12-15"), HOJE) is None
 
 
-def test_sem_limite_diario_bloqueio_e_robots_continuam_valendo() -> None:
-    assert motivo_para_pular(EstadoFonte(bloqueada_em="2026-12-15"), HOJE, limite_diario=False)
-    assert motivo_para_pular(EstadoFonte(desligada="2026-12-01"), HOJE, limite_diario=False)
+def test_bloqueio_e_robots_continuam_valendo() -> None:
+    assert motivo_para_pular(EstadoFonte(bloqueada_em="2026-12-15"), HOJE)
+    assert motivo_para_pular(EstadoFonte(desligada="2026-12-01"), HOJE)

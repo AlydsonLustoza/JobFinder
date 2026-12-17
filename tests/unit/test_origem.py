@@ -184,6 +184,29 @@ def test_juntar_vocabularios() -> None:
     assert "2024" in junto.numeros and "ana@x.invalid" in junto.enderecos
 
 
+def test_preferencias_do_formulario_valem_como_origem() -> None:
+    """Cidades e contratos marcados no formulário podem aparecer no objetivo do currículo."""
+    perfil = {
+        "preferencias": {
+            "cidades_aceitas": ["Recife", "Olinda"],
+            "tipos_contrato": ["CLT", "PJ"],
+            "modalidades_aceitas": ["remoto", "presencial"],
+        }
+    }
+    texto = (
+        "# Ana\n## Objetivo\nTrabalho remoto ou presencial em Recife ou Olinda.\nAceita contrato CLT ou PJ.\n"
+    )
+    assert conferir_origem(texto, "currículo", montar_origens("# Ana\n", "", perfil)).achados == []
+    assert [
+        a.item for a in conferir_origem(texto, "currículo", montar_origens("# Ana\n", "", {})).achados
+    ] == [
+        "Recife",
+        "Olinda",
+        "CLT",
+        "PJ",
+    ]
+
+
 def test_escolaridade_do_perfil_comprova_graduacao_e_engenheiro() -> None:
     """Quem tem Engenharia da Computação completa é formado, tem graduação e é engenheiro."""
     perfil = {"escolaridade": {"nivel": "superior", "curso": "Engenharia da Computação"}}

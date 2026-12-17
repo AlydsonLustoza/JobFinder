@@ -78,11 +78,13 @@ def test_junta_termos_e_tira_repetidas() -> None:
     assert armazem.controle["falsa"].ultima_rodada == "2026-12-15"
 
 
-def test_nao_roda_duas_vezes_no_mesmo_dia() -> None:
+def test_roda_duas_vezes_no_mesmo_dia() -> None:
     fonte, armazem = FonteFalsa(), ArmazemEmMemoria()
-    rodar(fonte, armazem, ["a"])
-    assert "já rodou hoje" in rodar(fonte, armazem, ["a"])
-    assert fonte.termos_buscados == ["a"]
+    fontes: dict[str, FonteDeVagas] = {fonte.nome: fonte}
+    for _ in range(2):
+        [r] = rodar_busca(fontes, NavegadorFalso, armazem, ["a"], hoje=HOJE, agora=lambda: AGORA)
+        assert r.pulada is None
+    assert fonte.termos_buscados == ["a", "a"]
 
 
 def test_bloqueio_para_e_registra() -> None:
@@ -115,17 +117,6 @@ def test_atualizar_lista() -> None:
     rodar(FonteFalsa(), armazem, ["a"])
     assert atualizar_lista(armazem, HOJE) == (2, 2)
     assert atualizar_lista(armazem, HOJE) == (2, 0)
-
-
-def test_sem_limite_diario_roda_duas_vezes() -> None:
-    fonte, armazem = FonteFalsa(), ArmazemEmMemoria()
-    fontes: dict[str, FonteDeVagas] = {fonte.nome: fonte}
-    for _ in range(2):
-        [r] = rodar_busca(
-            fontes, NavegadorFalso, armazem, ["a"], hoje=HOJE, agora=lambda: AGORA, limite_diario=False
-        )
-        assert r.pulada is None
-    assert fonte.termos_buscados == ["a", "a"]
 
 
 @dataclass

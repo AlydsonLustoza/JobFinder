@@ -127,11 +127,10 @@ def rodar_busca(
     *,
     hoje: date,
     agora: Callable[[], datetime] = datetime.now,
-    limite_diario: bool = True,
     recortes: Sequence[Recorte] = (Recorte(),),
     paginas: int = 1,
 ) -> list[ResultadoFonte]:
-    """Roda cada fonte, respeitando bloqueios, o robots.txt e (se ``limite_diario``) uma rodada por dia.
+    """Roda cada fonte, respeitando bloqueios e o robots.txt.
 
     ``recortes``: as buscas de cada termo, com os filtros do próprio site (modalidade e estado; ver
     ``recortes_da_busca``). Site que não filtra por estado recebe um recorte só, sem estado.
@@ -142,7 +141,7 @@ def rodar_busca(
     resultados: list[ResultadoFonte] = []
     for nome, fonte in fontes.items():
         estado = controle.setdefault(nome, EstadoFonte())
-        motivo = motivo_para_pular(estado, hoje, limite_diario=limite_diario)
+        motivo = motivo_para_pular(estado, hoje)
         if motivo:
             resultados.append(ResultadoFonte(nome, pulada=motivo))
             continue

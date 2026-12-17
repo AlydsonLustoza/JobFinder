@@ -86,9 +86,8 @@ class TestControle:
     def test_roda_quando_nunca_rodou(self) -> None:
         assert motivo_para_pular(EstadoFonte(), HOJE) is None
 
-    def test_uma_vez_por_dia(self) -> None:
-        assert "já rodou hoje" in (motivo_para_pular(EstadoFonte(ultima_rodada="2026-12-15"), HOJE) or "")
-        assert motivo_para_pular(EstadoFonte(ultima_rodada="2026-12-14"), HOJE) is None
+    def test_sem_limite_por_dia(self) -> None:
+        assert motivo_para_pular(EstadoFonte(ultima_rodada="2026-12-15"), HOJE) is None
 
     def test_bloqueio_vale_so_no_dia(self) -> None:
         assert motivo_para_pular(EstadoFonte(bloqueada_em="2026-12-15", motivo="429"), HOJE)
