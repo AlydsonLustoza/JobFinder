@@ -31,6 +31,13 @@ class SessaoFalsa:
 
     respostas: dict[str, RespostaFalsa] = field(default_factory=dict)
     pedidos: list[str] = field(default_factory=list)
+    enviados: list[str] = field(default_factory=list)
+
+    def post(
+        self, url: str, *, data: str, headers: Mapping[str, str], timeout: float, allow_redirects: bool
+    ) -> RespostaFalsa:
+        self.enviados.append(data)
+        return self.get(url, timeout=timeout, allow_redirects=allow_redirects)
 
     def get(self, url: str, *, timeout: float, allow_redirects: bool) -> RespostaFalsa:
         self.pedidos.append(url)
@@ -46,9 +53,19 @@ class NavegadorFalso:
     paginas: dict[str, str] = field(default_factory=dict)
     erro: Exception | None = None
 
+    pedidos: list[str] = field(default_factory=list)
+    enviados: list[tuple[str, dict[str, object]]] = field(default_factory=list)
+
     def pegar(self, url: str) -> str:
         if self.erro:
             raise self.erro
+        self.pedidos.append(url)
+        return self.paginas.get(url, "")
+
+    def enviar(self, url: str, dados: Mapping[str, object]) -> str:
+        if self.erro:
+            raise self.erro
+        self.enviados.append((url, dict(dados)))
         return self.paginas.get(url, "")
 
 

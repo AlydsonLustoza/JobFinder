@@ -15,6 +15,7 @@ from datetime import date, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from jobfinder.dominio.estagio import estudo_do_perfil, motivo_de_descarte
 from jobfinder.dominio.municipios import SEM_MUNICIPIOS, Municipios, local_no_titulo, municipios_no_titulo
 from jobfinder.dominio.perfil import MODALIDADES, NIVEIS, REGIMES
 from jobfinder.dominio.texto import (
@@ -96,6 +97,7 @@ class Criterios:
     pcd: bool | None = None  # a pessoa é PcD? None = não informou
     niveis: frozenset[str] = frozenset()  # níveis aceitos (vazio = não informou)
     vagas_afirmativas: bool = False  # a pessoa pediu só vagas abertas a PcD
+    estudo: str = ""  # nível de estágio que a pessoa pode fazer: medio, tecnico, superior ou ""
 
 
 _COM_UF = re.compile(r"^(.*?)\s*(?:[-/,(]\s*)([a-z]{2})\)?$")
@@ -139,6 +141,7 @@ def criterios_de(perfil: Mapping[str, Any], municipios: Municipios = SEM_MUNICIP
         pcd=pcd if isinstance(pcd := perfil.get("pcd"), bool) else None,
         niveis=frozenset(n for n in lista_de_textos(pref.get("niveis")) if n in NIVEIS),
         vagas_afirmativas=perfil.get("vagas_afirmativas") is True,
+        estudo=estudo_do_perfil(perfil),
     )
 
 
@@ -353,6 +356,10 @@ class _Juiz:
         elif tipo and tipo not in REGIMES:
             self.alertas.append(f"tipo de contrato não reconhecido: '{tipo}'")
 
+    def estagio(self) -> None:
+        if motivo := motivo_de_descarte(self.vaga, self.criterios.estudo):
+            self.descarte.append(motivo)
+
     def empresa(self) -> None:
         nome = normalizar(self.vaga.empresa)
         # a página da empresa na Gupy também denuncia (ex.: vagasconfidenciais.gupy.io; ideia do career-ops)
@@ -465,6 +472,7 @@ def avaliar(vaga: Vaga, criterios: Criterios, hoje: date) -> Avaliacao:
     juiz.palavras()
     juiz.salario()
     juiz.contrato()
+    juiz.estagio()
     juiz.empresa()
     juiz.lugar()
     juiz.descricao()

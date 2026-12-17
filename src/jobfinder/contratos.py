@@ -20,6 +20,11 @@ class Navegador(Protocol):
         """Baixa uma página pública. Levanta BloqueioDoSite, ProibidoPeloRobots ou ErroDeRede."""
         ...
 
+    def enviar(self, url: str, dados: Mapping[str, object]) -> str:
+        """POST com ``dados`` em JSON, para o endereço de dados que uma busca pública usa (ex.: Cia de
+        Talentos). Mesmas regras e erros do ``pegar``."""
+        ...
+
 
 class FonteDeVagas(Protocol):
     @property

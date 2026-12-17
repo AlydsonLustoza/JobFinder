@@ -20,12 +20,12 @@ Prioridade: código claro e testado, depois seguro, e só então otimizar o que 
   - `contratos.py`: `Protocol`s entre as camadas; `cli.py`: monta as dependências e mostra as mensagens.
 - Domínio não importa serviços nem infra; serviços não importam infra (só os contratos). Sem estado global nem imports circulares.
 - Dados modelados com `dataclasses` (ex.: `Vaga`, `LinhaVaga`, `EstadoFonte`), não com dicionários soltos.
-- Robô novo = classe em `infra/fontes/` com `nome` e `buscar(navegador, termo)`, e uma função pura `interpretar(html, url)` testada com HTML de exemplo.
+- Robô novo = classe em `infra/fontes/` com `nome`, `filtra_estado` e `buscar(navegador, termo, recorte, pagina)`, e uma função pura `interpretar(html, url)` testada com HTML de exemplo.
 - Antes de escrever um utilitário, procurar se já existe um (evitar cópias da mesma lógica em vários módulos).
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict`, `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 598 testes, 98%).
+- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 641 testes, 98%).
 - Mensagens pela biblioteca `logging`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; stack trace só com `--debug`.
 - Ambiente isolado com `uv` (`.venv`), dependências fixadas em `uv.lock`.
 
@@ -49,13 +49,14 @@ python -m uv run pip-audit
 - Commit e push só quando o usuário pedir. Nunca pular o pre-commit (`--no-verify`).
 - `pessoas/`, `.pessoa-ativa`, `.env` e `.venv` nunca vão para o git. Antes de cada commit, conferir que nenhum dado pessoal ou segredo entrou.
 
-## Situação atual (2026-12-16)
+## Situação atual (2026-12-17)
 
 - Fases 1 (Base) e 2 (Busca) concluídas. Fases 3 (leitura e nota) e 4 (candidatura) implementadas e testadas de ponta a ponta com duas pessoas fictícias (2026-12-16: 6 candidaturas aprovadas, com DOCX); faltam as conferências manuais (vagas boas; 10 primeiros currículos). Fase 5: `guia`, `perguntas`, `enviada`, `retorno`, `pendentes` e `followup` prontos (script); falta `/interview`.
 - Nota de 0 a 100 desde 2026-12-16 (boa = acima de 60; antes eram letras A a D).
-- Pessoas cadastradas: as fictícias de teste `caio-ficticio-mendes` e `caio-ficticio-mendes-dois` (2026-12-16). O teste com uma pessoa real (2026-12-15 e 16, considerado falha) foi encerrado e a pasta enviada para a Lixeira. Resultados e diagnóstico na seção 0 do plano. Em 2026-12-17, nova pessoa real em teste (Biblioteconomia; remoto ou presencial na região metropolitana de Belém); o id dela fica só em `pessoas/`, fora do git.
+- Pessoas cadastradas: as fictícias de teste `caio-ficticio-mendes` e `caio-ficticio-mendes-dois` (2026-12-16). O teste com uma pessoa real (2026-12-15 e 16, considerado falha) foi encerrado e a pasta enviada para a Lixeira. Resultados e diagnóstico na seção 0 do plano. Em 2026-12-17, teste com outra pessoa real (Biblioteconomia; remoto ou presencial na região metropolitana de Belém), **pausado** no fim do `/triar`: faltam as respostas dela às perguntas das vagas (`jf.py perguntas`). Os dados dela (currículo original, formulário, respostas, currículo base, vagas e avaliações) ficam guardados em `pessoas/` para testar de novo depois; o id fica só lá, fora do git. Não apagar.
 - Java (Eclipse Temurin 21) gravado em `JAVA_HOME` e no `Path` do usuário em 2026-12-16, para o LanguageTool.
 - Limite de uma busca por dia removido de vez em 2026-12-17 (decisão do usuário); continuam a pausa de 5 s, o robots.txt e as paradas por bloqueio.
+- Em 2026-12-17: robôs do CIEE e da Cia de Talentos (endereços de dados das buscas públicas, autorizados pelo usuário), estágio só do nível que a pessoa cursa, áreas afins pela Cine Brasil do MEC e curso obrigatório diferente = nota 0.
 
 ## Uma pessoa por vez (muito importante)
 
@@ -72,12 +73,12 @@ python -m uv run pip-audit
 - **Trava contra invenção.** Todo dado do currículo gerado precisa de origem no currículo base ou nas respostas. Dado sem origem vira pergunta de confirmação: confirmado, vai para `respostas.md`; não confirmado, sai do texto.
 - **Nunca enviar** candidatura, e-mail ou mensagem: só rascunhos. O envio é sempre manual.
 - Nunca digitar senha de plataforma nem contornar login, captcha ou bloqueio. Se um site pedir login, parar e avisar.
-- **Robô só onde não é proibido** (decisão de 2026-12-15): só onde os termos de uso não proíbem robôs ou scraping **e** o robots.txt não bloqueia a busca (hoje Gupy e 99jobs). Uso pessoal, não comercial. Limites: até `paginas_por_cargo` páginas por termo (padrão 3, máximo 5; na Gupy divididas entre a busca remota e a de cada estado, pelo menos uma para cada), pausa de 5 s, sem login, sem endereços internos (exceção decidida em 2026-12-16: o endereço de dados da busca pública da Gupy, `portal.gupy.io/api/job-search/jobs`; o `private-api` continua proibido), reler o robots.txt a cada rodada, parar em 403/429/captcha. Nas outras plataformas (InfoJobs, Indeed, Vagas.com, Catho, Glassdoor): só link colado (`jf.py link`), desde que o robots.txt deixe, nunca IP ou rede interna. Plataforma nova só recebe robô depois de verificar termos e robots.txt e registrar na seção 6 do plano. Alertas por e-mail não serão feitos.
+- **Robô só onde não é proibido** (decisão de 2026-12-15): só onde os termos de uso não proíbem robôs ou scraping **e** o robots.txt não bloqueia a busca (hoje Gupy, 99jobs, CIEE e Cia de Talentos). Uso pessoal, não comercial. Limites: até `paginas_por_cargo` páginas por termo (padrão 3, máximo 5; na Gupy divididas entre a busca remota e a de cada estado, pelo menos uma para cada), pausa de 5 s, sem login, sem endereços internos (exceções decididas pelo usuário: os endereços de dados das buscas públicas da Gupy, `portal.gupy.io/api/job-search/jobs`, em 2026-12-16, e do CIEE, `api.ciee.org.br/vagas/vitrine-vaga/publicadas`, e da Cia de Talentos, `vagas.ciadetalentos.com.br/applicant/rest/applicant/authentication/filter`, em 2026-12-17; o `private-api` da Gupy e as áreas logadas do CIEE e da plataforma Globe continuam proibidos), reler o robots.txt a cada rodada, parar em 403/429/captcha. Nas outras plataformas (InfoJobs, Indeed, Vagas.com, Catho, Glassdoor): só link colado (`jf.py link`), desde que o robots.txt deixe, nunca IP ou rede interna. Plataforma nova só recebe robô depois de verificar termos e robots.txt e registrar na seção 6 do plano. Alertas por e-mail não serão feitos.
 - Pessoas fictícias de teste: todos os dados inventados e marcados como fictícios; nunca usar os dados delas para outra pessoa.
 - Registrar a fonte (URL) e a data de coleta de cada vaga.
 - Vaga ambígua (ex.: "remoto" só no título) fica "verificar", com o motivo em Alertas.
 - **Requisito incerto: perguntar antes de julgar.** O que a vaga pede e não está no currículo base, nas respostas nem no perfil não descarta nem baixa a nota: a vaga fica "perguntar", e o `jf.py perguntas` (no terminal da pessoa; pelo chat, o agente principal) faz uma pergunta por requisito, agrupando as vagas. Não vale para `requisitos_que_nao_tem`. Só pergunta o que pode mudar o resultado (2026-12-17): se nem com "sim" em todos os incertos a nota passaria de 60, a vaga fica abaixo na hora, sem perguntas.
-- Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; curso de formação pedido pela vaga é comparado pelo script com o curso do perfil (outro curso = "não tem"; se o curso é obrigatório, a nota vai a 0, desde 2026-12-17; "áreas afins" = mesma área específica da Cine Brasil 2018 do INEP/MEC, em `dominio/cine_brasil.py`); nível igual ou maior atende ao pedido; nota de 0 a 100, boa = acima de 60 (só as boas seguem para a candidatura); sem metade dos requisitos obrigatórios, nota limitada a 60; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não é PcD; quem pede vagas afirmativas (`vagas_afirmativas`) recebe só vagas abertas a PcD; currículo sem limite de páginas, DOCX em Times New Roman.
+- Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; curso de formação pedido pela vaga é comparado pelo script com o curso do perfil (outro curso = "não tem"; se o curso é obrigatório, a nota vai a 0, desde 2026-12-17; "áreas afins" = mesma área específica da Cine Brasil 2018 do INEP/MEC, em `dominio/cine_brasil.py`); nível igual ou maior atende ao pedido, menos no estágio, que é só do nível que a pessoa cursa (médio, técnico ou superior; desde 2026-12-17, `dominio/estagio.py`); nota de 0 a 100, boa = acima de 60 (só as boas seguem para a candidatura); sem metade dos requisitos obrigatórios, nota limitada a 60; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não é PcD; quem pede vagas afirmativas (`vagas_afirmativas`) recebe só vagas abertas a PcD; currículo sem limite de páginas, DOCX em Times New Roman.
 - Correção de português: LanguageTool local (`language_tool_python`, `pt-BR`, Java no PATH ou `JAVA_HOME`). Nunca o serviço online.
 
 ## Arquivos de cada pessoa (`pessoas/<id>/`) e quem escreve neles
@@ -118,7 +119,7 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 | `curriculo` | encontra o currículo e converte DOCX e PDF para texto (PDF escaneado vai direto para a IA) |
 | `formulario [--refazer]`, `preferencias` | gera o formulário já preenchido; lê as respostas e grava o `perfil.yml` (pergunta 8 vai para `respostas.md`) |
 | `validar`, `resumo` | confere o `perfil.yml`; mostra o perfil em linguagem simples |
-| `buscar [fonte]` | robôs da Gupy e da 99jobs para os cargos desejados (com os filtros do site: modalidade; híbrido e presencial só nos estados das cidades aceitas, e na 99jobs só nessas cidades; na 99jobs, também o nível), descrição da 99jobs e filtro. Teste sem pessoa: `--teste "cargo" --saida <pasta>` (fora de `pessoas/`) |
+| `buscar [fonte]` | robôs da Gupy, da 99jobs, do CIEE (estágio e aprendiz nas cidades aceitas) e da Cia de Talentos (estágio e trainee, lista inteira uma vez por rodada) para os cargos desejados (com os filtros do site: modalidade; híbrido e presencial só nos estados das cidades aceitas, e na 99jobs só nessas cidades; na 99jobs, também o nível), descrição da 99jobs e filtro. Teste sem pessoa: `--teste "cargo" --saida <pasta>` (fora de `pessoas/`) |
 | `filtrar` | deduplica e aplica os filtros de novo (ex.: depois de mudar o perfil) |
 | `link <endereço>` | lê a página de uma vaga achada pela pessoa e filtra |
 | `triar` | prepara as vagas que o leitor-vagas ainda não leu, em lotes de 20 |

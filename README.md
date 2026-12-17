@@ -32,7 +32,7 @@ Projeto de uso pessoal, não comercial.
 O caminho de uma pessoa ([fluxo completo](PLANO-busca-emprego.md#2-fluxo-completo)):
 
 1. **Perfil** (`/setup`): o script lê o currículo e gera um formulário já preenchido; a pessoa responde; a IA (perfilador) monta o currículo base; o script confere se nada foi inventado.
-2. **Busca** (`jf.py buscar`): robôs buscam vagas na Gupy e na 99jobs para os cargos desejados, já com os filtros do próprio site; o script descarta o que não serve (golpe, salário baixo, cidade fora, contrato não aceito...).
+2. **Busca** (`jf.py buscar`): robôs buscam vagas na Gupy, na 99jobs, no CIEE e na Cia de Talentos para os cargos desejados, já com os filtros do próprio site; o script descarta o que não serve (golpe, salário baixo, cidade fora, contrato não aceito...).
 3. **Nota** (`/triar`): a IA (leitor-vagas) lê as vagas que passaram e diz o que a pessoa tem ou não tem de cada requisito; o script dá a nota de 0 a 100 (boa = acima de 60). Requisito em dúvida vira pergunta para a pessoa.
 4. **Candidatura** (`/apply`): para as vagas boas (nota acima de 60), a IA (redator) escreve a parte do currículo que muda por vaga e a mensagem; o script monta o currículo completo, confere tudo e gera o DOCX.
 5. **Acompanhamento**: a pessoa envia por conta própria e registra (`enviada`, `retorno`); o script lista as candidaturas sem resposta e faz o rascunho do follow-up.
@@ -84,7 +84,7 @@ Scripts (`python jf.py <comando>`, código em [cli.py](src/jobfinder/cli.py)):
 | `curriculo` | acha o currículo e converte DOCX e PDF para texto |
 | `formulario`, `preferencias` | gera o formulário já preenchido; lê as respostas e grava o `perfil.yml` |
 | `validar`, `resumo` | confere o perfil; mostra o perfil em linguagem simples |
-| `buscar [fonte]` | busca vagas na Gupy e na 99jobs e aplica os filtros |
+| `buscar [fonte]` | busca vagas na Gupy, na 99jobs, no CIEE e na Cia de Talentos e aplica os filtros |
 | `filtrar` | aplica os filtros de novo (por exemplo, depois de mudar o perfil) |
 | `link <endereço>` | lê a página de uma vaga achada pela pessoa em outro site |
 | `triar`, `nota` | prepara as vagas para a IA ler; dá a nota de 0 a 100 |
@@ -114,9 +114,11 @@ Robô só onde os termos de uso não proíbem robôs e o robots.txt não bloquei
 |---|---|
 | Gupy | robô ([gupy.py](src/jobfinder/infra/fontes/gupy.py)): 100 vagas por pedido, filtro de modalidade e de estado |
 | 99jobs | robô ([n99jobs.py](src/jobfinder/infra/fontes/n99jobs.py)): filtros de modalidade, estado, cidade, nível e vagas afirmativas para PcD |
+| CIEE | robô ([ciee.py](src/jobfinder/infra/fontes/ciee.py)): estágio e jovem aprendiz da Vitrine de Vagas pública, por cidade aceita (só híbrido ou presencial) |
+| Cia de Talentos | robô ([cia_de_talentos.py](src/jobfinder/infra/fontes/cia_de_talentos.py)): programas de estágio e trainee do Painel de Vagas público, lista inteira uma vez por rodada, sem os encerrados |
 | InfoJobs, Indeed, Vagas.com, Catho, Glassdoor | só link colado (`jf.py link`), uma vaga por vez, a pedido da pessoa |
 
-Limites dos robôs: até `paginas_por_cargo` páginas por cargo (padrão 3), pausa de 5 segundos entre páginas, sem login, e param na hora diante de bloqueio ou captcha. A verificação de cada site e os limites completos estão em [Fontes de vagas](PLANO-busca-emprego.md#6-fontes-de-vagas).
+Limites dos robôs: até `paginas_por_cargo` páginas por cargo (padrão 3), pausa de 5 segundos entre páginas, sem login (no CIEE, na Cia de Talentos e na Gupy, só o endereço de dados que a busca pública usa, com autorização do usuário), e param na hora diante de bloqueio ou captcha. Estágio só passa se for do nível que a pessoa cursa (médio, técnico ou superior). A verificação de cada site e os limites completos estão em [Fontes de vagas](PLANO-busca-emprego.md#6-fontes-de-vagas).
 
 ## Como a nota é dada
 

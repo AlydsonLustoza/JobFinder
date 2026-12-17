@@ -25,6 +25,20 @@ def test_pagina_liberada() -> None:
     assert sessao.pedidos == [ROBOTS, BUSCA]
 
 
+def test_enviar_json() -> None:
+    sessao = SessaoFalsa({BUSCA: RespostaFalsa(200, "[]", BUSCA)})
+    assert navegador(sessao).enviar(BUSCA, {"locale": "pt"}) == "[]"
+    assert sessao.pedidos == [ROBOTS, BUSCA]
+    assert sessao.enviados == ['{"locale": "pt"}']
+
+
+def test_enviar_respeita_o_robots() -> None:
+    sessao = SessaoFalsa({ROBOTS: RespostaFalsa(200, "User-agent: *\nDisallow: /busca", ROBOTS)})
+    with pytest.raises(ProibidoPeloRobots):
+        navegador(sessao).enviar(BUSCA, {})
+    assert sessao.enviados == []
+
+
 def test_robots_e_lido_uma_vez_por_site() -> None:
     sessao = SessaoFalsa()
     nav = navegador(sessao)

@@ -1,11 +1,12 @@
 """Navegador educado usado pelos robôs (limites da seção 6 do plano):
 confere o robots.txt, faz pausa entre requisições, nunca faz login e para em 403/429/captcha."""
 
+import json
 import logging
 import re
 import time
 import urllib.robotparser
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Protocol
 from urllib.parse import urlsplit
 
@@ -38,6 +39,9 @@ class SessaoHTTP(Protocol):
     """O que o navegador usa de uma sessão HTTP (requests.Session cumpre este contrato)."""
 
     def get(self, url: str, *, timeout: float, allow_redirects: bool) -> RespostaHTTP: ...
+    def post(
+        self, url: str, *, data: str, headers: Mapping[str, str], timeout: float, allow_redirects: bool
+    ) -> RespostaHTTP: ...
 
 
 def criar_sessao() -> requests.Session:
@@ -79,13 +83,26 @@ class NavegadorEducado:
                 self._dormir(falta)
         self._ultima = self._relogio()
 
-    def _get(self, url: str) -> RespostaHTTP:
+    def _get(self, url: str, dados: Mapping[str, object] | None = None) -> RespostaHTTP:
+        """GET, ou POST com ``dados`` em JSON (só para o endereço de dados de uma busca pública)."""
         self._esperar()
         try:
-            resp = self._sessao.get(url, timeout=self._tempo_limite, allow_redirects=True)
+            if dados is None:
+                resp = self._sessao.get(url, timeout=self._tempo_limite, allow_redirects=True)
+            else:
+                resp = self._sessao.post(
+                    url,
+                    data=json.dumps(dados),
+                    headers={"Content-Type": "application/json", "Accept": "application/json"},
+                    timeout=self._tempo_limite,
+                    allow_redirects=True,
+                )
         except requests.RequestException as e:
             raise ErroDeRede(f"Falha ao acessar {url}: {type(e).__name__}.") from e
-        log.debug("GET %s -> %s", url, resp.status_code, extra={"url": url, "status": resp.status_code})
+        metodo = "GET" if dados is None else "POST"
+        log.debug(
+            "%s %s -> %s", metodo, url, resp.status_code, extra={"url": url, "status": resp.status_code}
+        )
         if resp.status_code in BLOQUEIO_HTTP:
             raise BloqueioDoSite(f"O site respondeu com erro {resp.status_code} em {url}.")
         return resp
@@ -102,9 +119,16 @@ class NavegadorEducado:
         return self._robots[base]
 
     def pegar(self, url: str) -> str:
+        return self._pedir(url, None)
+
+    def enviar(self, url: str, dados: Mapping[str, object]) -> str:
+        """POST com ``dados`` em JSON, com as mesmas regras do ``pegar`` (robots.txt, pausa, bloqueio)."""
+        return self._pedir(url, dados)
+
+    def _pedir(self, url: str, dados: Mapping[str, object] | None) -> str:
         if not self._regras(url).can_fetch(AGENTE, url):
             raise ProibidoPeloRobots(f"O robots.txt não permite acessar {url}.")
-        resp = self._get(url)
+        resp = self._get(url, dados)
         final = urlsplit(resp.url.lower())
         if any(s in final.netloc + final.path for s in SINAIS_DE_LOGIN):
             raise BloqueioDoSite(f"O site pediu login ({resp.url}). O robô não faz login.")

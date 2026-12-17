@@ -714,7 +714,7 @@ def _parser() -> argparse.ArgumentParser:
     comando("validar", _validar, "confere o perfil.yml")
     comando("resumo", _resumo, "mostra o perfil em linguagem simples")
     b = comando("buscar", _buscar, "busca vagas nas plataformas que não proíbem robôs")
-    b.add_argument("fontes", nargs="*", help="gupy, 99jobs (padrão: todas)")
+    b.add_argument("fontes", nargs="*", help="gupy, 99jobs, ciee, ciadetalentos (padrão: todas)")
     b.add_argument("--teste", help="cargo para uma busca de teste, sem pessoa ativa")
     b.add_argument("--saida", help="pasta de saída da busca de teste")
     comando("filtrar", _filtrar, "aplica de novo os filtros às vagas guardadas")

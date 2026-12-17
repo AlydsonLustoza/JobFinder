@@ -524,3 +524,17 @@ def test_forma_remota_de_uma_tarefa_nao_e_modalidade() -> None:
 def test_trabalhar_em_home_office_e_remoto(texto: str) -> None:
     vaga = replace(BOA, modalidade="", cidade="", estado="", descricao=texto)
     assert avaliar(vaga, SO_REMOTO, HOJE).situacao == "candidata"
+
+
+def test_estagio_de_outro_nivel_sai() -> None:
+    """Estágio é do nível que a pessoa cursa: quem está na faculdade não faz estágio de nível médio."""
+    medio = replace(BOA, titulo="Estágio de Nível Médio", contrato="estagio")
+    na_faculdade = criterios_de({**PERFIL, "escolaridade": {"nivel": "superior_cursando"}})
+    assert avaliar(medio, na_faculdade, HOJE).descarte == (
+        "estágio de nível médio, e a pessoa está no nível superior",
+    )
+    no_medio = criterios_de({**PERFIL, "escolaridade": {"nivel": "medio_incompleto"}})
+    assert avaliar(medio, no_medio, HOJE).descarte == ()
+    superior = replace(medio, titulo="Estágio Superior em Atendimento")
+    assert avaliar(superior, no_medio, HOJE).situacao == "descartada"
+    assert avaliar(superior, na_faculdade, HOJE).descarte == ()

@@ -125,4 +125,4 @@ class Test99jobs:
 
 
 def test_fontes_cadastradas() -> None:
-    assert set(criar_fontes()) == {"gupy", "99jobs"}
+    assert set(criar_fontes()) == {"gupy", "99jobs", "ciee", "ciadetalentos"}
