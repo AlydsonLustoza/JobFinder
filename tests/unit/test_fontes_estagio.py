@@ -1,12 +1,14 @@
 """Robôs do CIEE e da Cia de Talentos (2026-12-17), com respostas de exemplo (sem internet)."""
 
 import json
+from dataclasses import replace
 from datetime import date
 
 import pytest
 
-from jobfinder.dominio.erros import PaginaMudou
+from jobfinder.dominio.erros import BloqueioDoSite, ErroDeRede, PaginaMudou
 from jobfinder.dominio.filtros import Recorte
+from jobfinder.dominio.vaga import Vaga
 from jobfinder.infra.fontes import cia_de_talentos, ciee
 from tests.conftest import NavegadorFalso
 
@@ -195,3 +197,109 @@ class TestCiaDeTalentos:
         assert len(fonte.buscar(nav, "auxiliar")) == 1
         assert fonte.buscar(nav, "recepcionista") == []
         assert nav.enviados == [(cia_de_talentos.BUSCA, {"locale": "pt"})]
+
+
+PAGINA_PROGRAMA = (
+    "<html><head><title>Trainee X 2027</title><script>var x=1;</script></head>"
+    "<body><h1>Programa</h1><p>Pré-requisitos: formação entre 2024 e 2026; inglês avançado.</p></body></html>"
+)
+
+
+class TestPaginaDoPrograma:
+    def processo(self, link: str, descricao: str = "Tipo de contratação: Trainee.") -> Vaga:
+        [v] = cia_de_talentos.interpretar(json.dumps([ITEM_CT]), "u", HOJE)
+        return replace(v, link=link, descricao=descricao)
+
+    @pytest.mark.parametrize(
+        ("link", "abre"),
+        [
+            ("https://www.ciadetalentos.com.br/traineehonda2027", True),
+            ("https://traineesafra2027.ciadetalentos.com.br/", True),
+            ("https://ciadetalentos.com.br/estagiogivaudan2027/", True),
+            ("https://vagas.bettha.com/programa-estagio-shell-2027", False),  # site de outra empresa
+            ("https://marketing.ciadetalentos.com/4jDqZ2q", True),  # link encurtado: vê o destino antes
+            ("https://falsociadetalentos.com.br/x", False),
+            ("http://www.ciadetalentos.com.br/x", False),
+        ],
+    )
+    def test_quais_paginas_abrir(self, link: str, abre: bool) -> None:
+        vaga = self.processo(link)
+        assert cia_de_talentos.abrir_pagina(vaga) is abre
+
+    def test_descricao_completa_nao_abre(self) -> None:
+        vaga = self.processo("https://www.ciadetalentos.com.br/x", "texto " * 200)
+        assert not cia_de_talentos.abrir_pagina(vaga)
+
+    def test_junta_o_texto_da_pagina(self) -> None:
+        vaga = self.processo("https://www.ciadetalentos.com.br/x")
+        completa = cia_de_talentos.com_a_pagina(vaga, PAGINA_PROGRAMA)
+        assert completa.descricao == (
+            "Tipo de contratação: Trainee. Página do programa: Programa Pré-requisitos: formação entre"
+            " 2024 e 2026; inglês avançado."
+        )
+        assert cia_de_talentos.com_a_pagina(vaga, "") == vaga
+
+    def test_buscar_abre_a_pagina(self) -> None:
+        link = "https://www.ciadetalentos.com.br/traineex"
+        item = ITEM_CT | {"opportunityHotsiteUrl": link, "opportunityDescription": ""}
+        nav = NavegadorFalso({cia_de_talentos.BUSCA: json.dumps([item]), link: PAGINA_PROGRAMA})
+        [v] = cia_de_talentos.FonteCiaDeTalentos(hoje=lambda: HOJE).buscar(nav, "x")
+        assert "inglês avançado" in v.descricao
+        assert nav.pedidos == [link]
+
+    def test_bloqueio_numa_pagina_fica_com_a_lista(self) -> None:
+        link = "https://www.ciadetalentos.com.br/traineex"
+        item = ITEM_CT | {"opportunityHotsiteUrl": link, "opportunityDescription": ""}
+
+        class Bloqueia(NavegadorFalso):
+            def pegar(self, url: str) -> str:
+                self.pedidos.append(url)
+                raise BloqueioDoSite("403")
+
+        outro = "https://traineey.ciadetalentos.com.br/"
+        itens = [
+            item,
+            item | {"opportunityId": 9},
+            item | {"opportunityId": 10, "opportunityHotsiteUrl": outro},
+        ]
+        nav = Bloqueia({cia_de_talentos.BUSCA: json.dumps(itens)})
+        vagas = cia_de_talentos.FonteCiaDeTalentos(hoje=lambda: HOJE).buscar(nav, "x")
+        assert len(vagas) == 3
+        assert nav.pedidos == [link, outro]  # o endereço bloqueado não é aberto de novo; os outros, sim
+
+    def test_erro_de_rede_segue_para_a_proxima(self) -> None:
+        link = "https://www.ciadetalentos.com.br/traineex"
+        item = ITEM_CT | {"opportunityHotsiteUrl": link, "opportunityDescription": ""}
+
+        class Falha(NavegadorFalso):
+            def pegar(self, url: str) -> str:
+                self.pedidos.append(url)
+                raise ErroDeRede("caiu")
+
+        nav = Falha({cia_de_talentos.BUSCA: json.dumps([item, item | {"opportunityId": 9}])})
+        assert len(cia_de_talentos.FonteCiaDeTalentos(hoje=lambda: HOJE).buscar(nav, "x")) == 2
+        assert nav.pedidos == [link, link]
+
+
+class TestLinkEncurtado:
+    LINK = "https://marketing.ciadetalentos.com/4tlcO6d"
+
+    def buscar(self, destino: str) -> tuple[list[Vaga], NavegadorFalso]:
+        item = ITEM_CT | {"opportunityHotsiteUrl": self.LINK, "opportunityDescription": ""}
+        nav = NavegadorFalso(
+            {cia_de_talentos.BUSCA: json.dumps([item]), destino: PAGINA_PROGRAMA},
+            destinos={self.LINK: destino},
+        )
+        return cia_de_talentos.FonteCiaDeTalentos(hoje=lambda: HOJE).buscar(nav, "x"), nav
+
+    def test_destino_no_site_abre(self) -> None:
+        destino = "https://traineesamarco2027.ciadetalentos.com.br/"
+        [v], nav = self.buscar(destino)
+        assert "inglês avançado" in v.descricao and v.link == self.LINK
+        assert nav.pedidos == [self.LINK, destino]
+
+    def test_destino_em_outro_site_nao_abre(self) -> None:
+        destino = "https://www.vli-logistica.com.br/trainee-2027/"
+        [v], nav = self.buscar(destino)
+        assert "Página do programa" not in v.descricao
+        assert nav.pedidos == [self.LINK]

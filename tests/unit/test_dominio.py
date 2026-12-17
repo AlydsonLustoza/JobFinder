@@ -7,7 +7,9 @@ from jobfinder.dominio.controle import EstadoFonte, motivo_para_pular
 from jobfinder.dominio.erros import EntradaInvalida, PessoaNaoEncontrada
 from jobfinder.dominio.lista_vagas import (
     COLUNAS,
+    STATUS_DESCARTADA,
     LinhaVaga,
+    descartada_pela_pessoa,
     linha_de_csv,
     linha_para_csv,
     mesclar,
@@ -163,3 +165,8 @@ class TestListaVagas:
 
 def test_pessoa_guarda_pasta() -> None:
     assert Pessoa("a", "A", Path("x")).pasta == Path("x")
+
+
+def test_descartada_pela_pessoa() -> None:
+    assert descartada_pela_pessoa(STATUS_DESCARTADA) and descartada_pela_pessoa("Descartei")
+    assert not descartada_pela_pessoa("candidatado") and not descartada_pela_pessoa("")

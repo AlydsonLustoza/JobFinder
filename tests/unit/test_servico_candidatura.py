@@ -16,7 +16,7 @@ from jobfinder.dominio.nota import nome_do_arquivo
 from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.infra.arquivos import gravar_yaml
 from jobfinder.infra.repositorio_pessoas import RepositorioPessoasArquivos
-from jobfinder.servicos import candidatura, filtro
+from jobfinder.servicos import acompanhamento, candidatura, filtro
 from tests.conftest import ArmazemEmMemoria
 from tests.unit.test_nota import HOJE, PERFIL, VAGA, dados_ia
 
@@ -275,3 +275,25 @@ def test_corpo_do_redator_com_partes_fixas(
     avisos = candidatura.gerar_docx(repo, pessoa, CODIGO, EscritorFalso())[1]
     assert avisos and "mudaram depois da conferência" in avisos[0]
     assert "SAP" not in (pasta / "curriculo.md").read_text(encoding="utf-8")
+
+
+def test_curriculo_geral(ambiente: tuple[RepositorioPessoasArquivos, Pessoa, ArmazemEmMemoria]) -> None:
+    repo, pessoa, _ = ambiente
+    preparar(ambiente)
+    dados = candidatura.preparar_geral(repo, pessoa, ["Bibliotecário", "Auxiliar administrativo"], HOJE)
+    pasta = pessoa.pasta / "candidaturas" / "geral"
+    assert (
+        dados.pasta == "geral"
+        and dados.vaga.titulo == "Currículo geral: Bibliotecário, Auxiliar administrativo"
+    )
+    assert "- Bibliotecário" in (pasta / "vaga.md").read_text(encoding="utf-8")
+    (pasta / "curriculo.md").write_text(CURRICULO, encoding="utf-8")
+    (pasta / "mensagem.md").write_text(
+        "Assunto: Apresentação profissional\n\nOlá!\n\nAna Lima", encoding="utf-8"
+    )
+    _, c = candidatura.conferir(repo, pessoa, "geral", CorretorFalso(), HOJE)
+    assert c.situacao == "aprovado"  # sem empresa nem cargo para cobrar na mensagem
+    assert "nome da empresa" not in (pasta / "conferencia.md").read_text(encoding="utf-8")
+    assert candidatura.gerar_docx(repo, pessoa, "geral", EscritorFalso())[1] == []
+    # não é candidatura: fica fora do acompanhamento (e, portanto, do guia e dos pendentes)
+    assert [c.codigo for c in acompanhamento.ler_todas(repo, pessoa)] == [CODIGO]

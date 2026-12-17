@@ -18,7 +18,7 @@ from jobfinder.dominio.filtros import (
     republicadas,
     separar_repetidas,
 )
-from jobfinder.dominio.lista_vagas import linhas_descartadas, montar_lista
+from jobfinder.dominio.lista_vagas import descartada_pela_pessoa, linhas_descartadas, montar_lista
 from jobfinder.dominio.municipios import SEM_MUNICIPIOS, Municipios
 from jobfinder.dominio.nota import (
     Nota,
@@ -143,6 +143,8 @@ def _avaliar_tudo(
         for av in avaliadas
     ]
     avaliacoes, resultado = _aplicar_notas(avaliadas, armazem, perfil, saberes_de(perfil, respondidos))
+    tiradas = {linha.link for linha in armazem.ler_lista() if descartada_pela_pessoa(linha.status)}
+    resultado.notas = [n for n in resultado.notas if n.vaga.link not in tiradas]
     return avaliacoes, repetidas, resultado
 
 

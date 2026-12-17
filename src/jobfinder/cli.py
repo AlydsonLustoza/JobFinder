@@ -390,8 +390,16 @@ def _filtrar(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     return SAIDA_OK
 
 
-def _triar(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+def _triar(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     pessoa, perfil = _pessoa_com_perfil(repo)
+    if not args.sem_internet:
+        # Regra (decisão do usuário, 2026-12-17): antes da IA ler e de qualquer pergunta, tentar ler com
+        # robô a página das vagas que vieram sem texto (só onde há robô: hoje, a 99jobs).
+        sessao = criar_sessao()
+        try:
+            _completar_99jobs(_armazem(pessoa.pasta / "vagas"), NavegadorEducado(sessao), perfil)
+        finally:
+            sessao.close()
     resultado, armazem = _filtrar_da_pessoa(repo, pessoa, perfil)
     nomes = filtro.preparar_leitura(armazem, resultado)
     if not nomes:
@@ -454,6 +462,16 @@ def _link(args: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
     else:
         log.info("Resultado: passou nos filtros e está na lista com o status 'novo'.")
     log.info("Lista de vagas (abre no Excel): %s", armazem.arquivo_da_lista)
+    return SAIDA_OK
+
+
+def _geral(_: argparse.Namespace, repo: RepositorioPessoasArquivos) -> int:
+    pessoa, perfil = _pessoa_com_perfil(repo)
+    cargos = cargos_desejados(perfil)
+    dados = candidatura.preparar_geral(repo, pessoa, cargos, date.today())
+    log.info("Currículo geral preparado: pessoas/%s/candidaturas/%s/", pessoa.id, dados.pasta)
+    log.info("  com tudo o que está no currículo base e nas respostas, sem vaga.")
+    log.info("Próximo passo: o redator (IA) escreve o texto; depois python jf.py conferir geral e docx geral")
     return SAIDA_OK
 
 
@@ -726,7 +744,8 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument("--saida", help="pasta de saída da busca de teste")
     comando("filtrar", _filtrar, "aplica de novo os filtros às vagas guardadas")
     comando("link", _link, "lê a página de uma vaga achada pela pessoa").add_argument("endereco")
-    comando("triar", _triar, "prepara as vagas que o leitor-vagas (IA) ainda não leu")
+    t = comando("triar", _triar, "abre com robô a página das vagas sem texto e prepara as que a IA não leu")
+    t.add_argument("--sem-internet", action="store_true", help="não abre páginas; só prepara a leitura")
     comando("nota", _nota, "soma a nota (0 a 100) das vagas lidas e agrupa as perguntas")
     r = comando("responder", _responder, "grava a resposta da pessoa sobre um requisito")
     r.add_argument("requisito")
@@ -736,6 +755,7 @@ def _parser() -> argparse.ArgumentParser:
     pr.add_argument("vagas", nargs="*", help="código da vaga (sem nada: mostra as vagas boas)")
     pr.add_argument("--boas", action="store_true", help="prepara todas as vagas com nota acima de 60")
     pr.add_argument("--forcar", action="store_true", help="aceita vaga com nota de 60 ou menos")
+    comando("geral", _geral, "prepara o currículo geral (com tudo, sem vaga) em candidaturas/geral/")
     comando("conferir", _conferir, "confere o currículo e a mensagem de uma candidatura").add_argument("vaga")
     c = comando("confirmar", _confirmar, "grava a resposta da pessoa sobre um dado sem origem")
     c.add_argument("dado")

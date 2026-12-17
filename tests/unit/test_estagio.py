@@ -2,7 +2,13 @@
 
 import pytest
 
-from jobfinder.dominio.estagio import estudo_do_perfil, motivo_de_descarte, niveis_do_estagio
+from jobfinder.dominio.estagio import (
+    alerta_de_semestre,
+    estudo_do_perfil,
+    motivo_de_descarte,
+    niveis_do_estagio,
+    semestre_minimo,
+)
 from jobfinder.dominio.vaga import Vaga
 
 
@@ -67,3 +73,25 @@ def test_motivo_de_descarte() -> None:
     assert motivo_de_descarte(varios, "superior") == (
         "estágio de nível médio ou nível técnico, e a pessoa está no nível superior"
     )
+
+
+@pytest.mark.parametrize(
+    ("descricao", "minimo"),
+    [
+        ("Tipo de vaga: Estágio. Semestre: a partir do 7º (até o 9º).", 7),  # escrito pelo robô do CIEE
+        ("Cursando a partir do 5º semestre de Administração.", 5),
+        ("Estudantes a partir do 3o período.", 3),
+        ("Cursando do 4º ao 8º semestre.", 4),
+        ("Semestre: a partir do 1º (até o 8º).", None),  # qualquer semestre
+        ("Cursando Administração.", None),
+    ],
+)
+def test_semestre_minimo(descricao: str, minimo: int | None) -> None:
+    assert semestre_minimo(vaga("Estágio - Saúde", descricao)) == minimo
+
+
+def test_semestre_e_so_observacao() -> None:
+    assert alerta_de_semestre(vaga("Estágio", "Semestre: a partir do 7º.")) == (
+        "pede a partir do 7º semestre: confira em que semestre a pessoa está"
+    )
+    assert alerta_de_semestre(vaga("Auxiliar", "A partir do 7º semestre.", "CLT")) is None

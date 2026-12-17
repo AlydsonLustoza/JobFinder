@@ -369,3 +369,12 @@ def test_tirar_dado_negado(curriculo: str, dado: str, esperado: str, tirados: in
 def test_nome_da_empresa(pagina: str, titulo: str, empresa: str) -> None:
     """Nome da página de vagas (Gupy) sem "Oficial", "Carreiras"...; o título pode ter o nome completo."""
     assert nome_da_empresa(pagina, titulo) == empresa
+
+
+def test_nome_da_vaga_como_publicado_nao_e_erro_de_portugues() -> None:
+    agencia = ProblemaPortugues("CRASE", "GRAMMAR", "Acento.", "AGENCIA", ("AGÊNCIA",))
+    estagio = ProblemaPortugues("VERBO", "GRAMMAR", "Acento.", "para Estagio", ("para Estágio",))
+    outro = ProblemaPortugues("VERBO", "GRAMMAR", "Acento.", "a agencia", ("a agência",))
+    nomes = "LH AGENCIA DE VIAGENS\nEstagio de configuração"
+    assert filtrar_portugues([agencia, estagio, outro], [], "", nomes) == [outro]
+    assert filtrar_portugues([agencia], [], "", "") == [agencia]

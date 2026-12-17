@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from jobfinder.dominio.guia import Pendencias, Requisito, Situacao
+from jobfinder.dominio.lista_vagas import LinhaVaga
 from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.infra.repositorio_pessoas import RepositorioPessoasArquivos
 from jobfinder.servicos import candidatura, filtro, guia
@@ -184,3 +185,15 @@ def test_pendencias_do_perfil_viram_perguntas(tmp_path: Path) -> None:
     )
     assert "nome exato" not in texto  # a pendência não vale como origem
     assert guia.levantar(repo, pessoa, None, HOJE)[1].lacunas == ()  # pulada também conta como feita
+
+
+def test_vaga_descartada_pela_pessoa_sai_das_perguntas_e_das_boas(ambiente: Ambiente) -> None:  # noqa: F811
+    _, _, armazem = ambiente
+    antes = filtro.notas_atuais(armazem, PERFIL, HOJE)
+    (nota,) = [n for n in antes if n.incertos]
+    armazem.lista = [LinhaVaga(status="Descartada pela pessoa", link=nota.vaga.link)]
+    pendencias = levantar(ambiente)[1]
+    assert pendencias.requisitos == ()
+    assert filtro.notas_atuais(armazem, PERFIL, HOJE) == [n for n in antes if n is not nota]
+    armazem.lista = [LinhaVaga(status="candidatado", link=nota.vaga.link)]  # outro status escrito à mão
+    assert levantar(ambiente)[1].requisitos == (Requisito("SAP", 1, True),)

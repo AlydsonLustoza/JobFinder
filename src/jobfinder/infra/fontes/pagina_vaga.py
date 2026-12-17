@@ -101,10 +101,11 @@ def _da_vaga(objeto: Mapping[str, Any]) -> PaginaDeVaga:
 
 
 def _json(bloco: str) -> object:
-    """Lê o bloco de dados; alguns sites o publicam com as aspas escapadas (&quot;)."""
+    """Lê o bloco de dados; alguns sites o publicam com as aspas escapadas (&quot;) ou com quebras de
+    linha dentro dos textos (99jobs, 2026-12-17), o que o JSON estrito recusa."""
     for texto in (bloco, html.unescape(bloco)):
         try:
-            return json.loads(texto)
+            return json.loads(texto, strict=False)
         except json.JSONDecodeError:
             continue
     return None

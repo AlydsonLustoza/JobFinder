@@ -69,6 +69,9 @@ criou criei trabalhou trabalhei atuou atuei ajudou ajudei cuidou cuidei organizo
 nome linguagem linguagens framework frameworks biblioteca bibliotecas versionamento ambiente metodo metodos
 metodologia metodologias codigo tecnologia tecnologias contrato contratos aceito aceita aceitas
 inclui incluindo esses essas aquele aquela aqueles aquelas nosso nossa nossos nossas ele ela eles elas me lhe
+acredito acreditar trago trazer creio espero esperar coloco-me desejo apresentacao apresento
+atuo atuar envio enviar trabalho possuo ofereco oferecer sigo estudo faco realizo organizo atendo domino
+emito emitir comportamentais comportamental tecnicas tecnicos digitais sistemas outros outras
 """
 
 

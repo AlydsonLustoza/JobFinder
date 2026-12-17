@@ -25,6 +25,10 @@ class Navegador(Protocol):
         Talentos). Mesmas regras e erros do ``pegar``."""
         ...
 
+    def destino(self, url: str) -> str:
+        """Para onde um link leva (um redirecionamento), sem abrir o destino. Mesmas regras do ``pegar``."""
+        ...
+
 
 class FonteDeVagas(Protocol):
     @property

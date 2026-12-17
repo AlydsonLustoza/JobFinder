@@ -270,3 +270,60 @@ def texto_da_vaga(dados: DadosDaCandidatura) -> str:
     descricao = v.descricao.replace(INICIO_DO_TEXTO, "").replace(FIM_DO_TEXTO, "").strip()
     linhas += ["", "## Descrição", "", INICIO_DO_TEXTO, descricao or "(sem descrição)", FIM_DO_TEXTO, ""]
     return "\n".join(linhas)
+
+
+# ---- currículo geral (sem vaga) -------------------------------------------------------------------------
+
+# Um currículo com tudo o que a pessoa tem, sem vaga (decisão do usuário, 2026-12-17). Fica em
+# candidaturas/geral/ para passar pela mesma conferência e pelo mesmo DOCX, mas não é candidatura: não
+# entra no acompanhamento nem no guia, e a conferência não cobra empresa e cargo na mensagem.
+CODIGO_GERAL = "geral"
+
+
+def e_geral(dados: DadosDaCandidatura) -> bool:
+    return dados.codigo == CODIGO_GERAL
+
+
+def dados_do_geral(cargos: Sequence[str], preparada_em: str) -> DadosDaCandidatura:
+    """Os dados do currículo geral: os cargos desejados ficam no título (podem ir para o Objetivo)."""
+    titulo = "Currículo geral" + (f": {', '.join(cargos)}" if cargos else "")
+    vaga = Vaga(
+        id=f"{CODIGO_GERAL}:{CODIGO_GERAL}",
+        fonte=CODIGO_GERAL,
+        titulo=titulo,
+        empresa="",
+        link="",
+        pagina_busca="",
+    )
+    return DadosDaCandidatura(
+        codigo=CODIGO_GERAL,
+        pasta=CODIGO_GERAL,
+        vaga=vaga,
+        nota="",
+        alertas=(),
+        cargo_curto="",
+        palavra_principal="",
+        outras_palavras=(),
+        requisitos=(),
+        preparada_em=preparada_em,
+    )
+
+
+def texto_do_geral(cargos: Sequence[str], preparada_em: str) -> str:
+    """O vaga.md do currículo geral (para o redator)."""
+    lista = [f"- {c}" for c in cargos] or ["- (o perfil não tem cargos desejados)"]
+    return "\n".join(
+        [
+            "# Currículo geral (sem vaga)",
+            "",
+            f"Gerado por `python jf.py geral` em {preparada_em}. Não edite: rode o comando de novo.",
+            "",
+            'Não há vaga, empresa nem palavra-chave: siga a seção "Currículo geral" das instruções do '
+            "redator.",
+            "",
+            "## Cargos desejados (do perfil; podem ir para o Objetivo)",
+            "",
+            *lista,
+            "",
+        ]
+    )

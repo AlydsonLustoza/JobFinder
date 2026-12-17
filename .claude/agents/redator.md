@@ -87,6 +87,15 @@ Mensagem curta de apresentação (para e-mail, LinkedIn ou campo "por que você 
 - termine com o nome da pessoa e o contato (e-mail e telefone do perfil);
 - primeira linha: `Assunto: Candidatura para <cargo para citar na mensagem>`.
 
+## Currículo geral (candidatura `geral`)
+
+Quando a candidatura é `geral` (pasta `candidaturas/geral/`, criada por `python jf.py geral`), não há vaga: é um currículo com **todas** as informações da pessoa, um pouco mais genérico, para enviar quando não há vaga específica ou para cadastrar em sites.
+- **Objetivo:** uma linha com os cargos desejados listados no `vaga.md` (pode agrupar, ex.: "Atuar em biblioteconomia, gestão documental ou rotinas administrativas"). Sem nome de empresa.
+- **Inclua tudo** o que está no currículo base e nas respostas "sim": todas as experiências (a mais recente primeiro), todos os cursos e todas as ferramentas e habilidades, com o nível real. Respostas "não" continuam fora. Sem soft skills de vaga (não há vaga).
+- **Resumo** genérico: quem a pessoa é, a formação real e o que ela mais faz, sem citar vaga nem empresa a que se candidata.
+- **mensagem.md:** apresentação genérica (até 150 palavras), sem empresa nem cargo específico; primeira linha `Assunto: Apresentação profissional - <nome da pessoa>`; termine com o nome e o contato.
+- Todas as outras regras valem (nunca inventar, títulos da Experiência iguais aos do currículo base, formato do corpo.md).
+
 ## Rodada 2 (correção)
 
 Leia `conferencia.md` e, se existir, `revisao.md`, e corrija **só** o que eles apontam:

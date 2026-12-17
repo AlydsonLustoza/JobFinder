@@ -263,3 +263,14 @@ def test_vaga_republicada_fica_para_verificar() -> None:
         "vaga republicada: a mesma vaga já tinha sido anunciada em 2026-11-20; "
         "pode ser vaga que nunca fecha, confira",
     )
+
+
+def test_pagina_com_quebra_de_linha_dentro_do_texto() -> None:
+    """99jobs (2026-12-17): o texto da descrição tem quebras de linha cruas, que o JSON estrito recusa."""
+    pagina = (
+        '<script type="application/ld+json">{"@type": "JobPosting", "title": "Estágio",\n'
+        '"description": "&lt;p&gt;Atender chamados.\nRegistrar testes.&lt;/p&gt;"}</script>'
+    )
+    lida = interpretar(pagina)
+    assert lida.estruturado and lida.titulo == "Estágio"
+    assert "Atender chamados." in lida.descricao and "Registrar testes." in lida.descricao

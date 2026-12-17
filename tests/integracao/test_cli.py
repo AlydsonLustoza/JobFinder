@@ -563,3 +563,33 @@ def test_versao(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         rodar(tmp_path, "--versao")
     saida = capsys.readouterr().out.strip()
     assert saida.startswith("JobFinder 20")  # a data da versão: AAAA.MM.DD
+
+
+def test_triar_abre_antes_a_pagina_das_vagas_sem_texto(
+    tmp_path: Path, internet_falsa: SessaoFalsa, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regra de 2026-12-17: antes da IA ler (e de qualquer pergunta), o robô tenta abrir a página da vaga."""
+    rodar(tmp_path, "novo", "Ana Lima")
+    pasta = tmp_path / "pessoas" / "ana-lima"
+    gravar_yaml(pasta / "perfil.yml", PERFIL_ANA)
+    link_99 = "https://99jobs.com/empresa-x/jobs/555-assistente-de-atendimento-ao-cliente"
+    internet_falsa.respostas[link_99] = RespostaFalsa(500, "", link_99)  # na busca, a página falhou
+    assert rodar(tmp_path, "buscar") == 0
+    internet_falsa.respostas[link_99] = RespostaFalsa(200, PAGINA_DA_VAGA_99, link_99)
+    internet_falsa.pedidos.clear()
+    assert rodar(tmp_path, "triar", "--sem-internet") == 0
+    assert link_99 not in internet_falsa.pedidos
+    capsys.readouterr()
+    assert rodar(tmp_path, "triar") == 0
+    assert link_99 in internet_falsa.pedidos
+    assert "99jobs: abri 1 páginas de vaga (1 com a descrição, 0 sem os dados)" in capsys.readouterr().out
+
+
+def test_geral(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rodar(tmp_path, "novo", "Ana Lima")
+    pasta = tmp_path / "pessoas" / "ana-lima"
+    gravar_yaml(pasta / "perfil.yml", PERFIL_ANA)
+    capsys.readouterr()
+    assert rodar(tmp_path, "geral") == 0
+    assert "Currículo geral preparado: pessoas/ana-lima/candidaturas/geral/" in capsys.readouterr().out
+    assert (pasta / "candidaturas" / "geral" / "vaga.json").exists()

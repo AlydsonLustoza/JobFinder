@@ -12,7 +12,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from jobfinder.dominio.candidatura import DadosDaCandidatura, empresa_tem_nome
+from jobfinder.dominio.candidatura import DadosDaCandidatura, e_geral, empresa_tem_nome
 from jobfinder.dominio.curriculo_fixo import titulos_trocados
 from jobfinder.dominio.curriculo_md import ler_markdown
 from jobfinder.dominio.origem import Achado, Origens, Vocabulario, conferir_origem
@@ -133,16 +133,29 @@ def _conhecida(palavra: str, vocabularios: Sequence[Vocabulario]) -> bool:
     return any(v.tem_palavra(palavra) for v in vocabularios)
 
 
+def _copiado_da_vaga(p: ProblemaPortugues, nomes: set[str]) -> bool:
+    """As palavras que o corretor quer trocar estão escritas assim no nome da empresa ou no título da vaga
+    (ex.: "LH AGENCIA DE VIAGENS", "Estagio de configuração"): é o nome como a vaga publicou, não erro."""
+    trocadas = [w for w in _PALAVRA.findall(p.trecho) if not any(w in s.split() for s in p.sugestoes)]
+    return bool(trocadas) and all(w in nomes for w in trocadas)
+
+
 def filtrar_portugues(
-    problemas: Iterable[ProblemaPortugues], vocabularios: Sequence[Vocabulario], origem: str = ""
+    problemas: Iterable[ProblemaPortugues],
+    vocabularios: Sequence[Vocabulario],
+    origem: str = "",
+    nomes_da_vaga: str = "",
 ) -> list[ProblemaPortugues]:
     """Tira os falsos problemas: regras que não servem para currículo, "erros de ortografia" em
     nomes que vêm das origens (ex.: nome de empresa, sigla de ferramenta) e trechos escritos assim
     pela própria pessoa (``origem``: currículo base e respostas), como "das sprints" e "sistema web"."""
     saida: list[ProblemaPortugues] = []
     origem_normalizada = normalizar(origem)
+    nomes = set(_PALAVRA.findall(nomes_da_vaga))
     for p in problemas:
         if p.regra in REGRAS_IGNORADAS or p.regra.startswith(PREFIXOS_IGNORADOS):
+            continue
+        if nomes and _copiado_da_vaga(p, nomes):
             continue
         if origem_normalizada and p.trecho.strip() and tem_frase(normalizar(p.trecho), origem_normalizada):
             continue
@@ -253,13 +266,18 @@ def conferir_textos(
     ).achados
     blocos = ler_markdown(curriculo)
     vocabularios = [origens.base, vaga_completa, *(b.vocabulario for b in origens.respostas)]
-    relevantes = filtrar_portugues(portugues or [], vocabularios, f"{curriculo_base}\n{respostas}")
+    relevantes = filtrar_portugues(
+        portugues or [], vocabularios, f"{curriculo_base}\n{respostas}", f"{v.empresa}\n{v.titulo}"
+    )
     return Conferencia(
         dados=dados,
         achados=achados,
         tem_nome=bool(blocos) and blocos[0].tipo == "nome",
-        empresa_na_mensagem=_contem(mensagem, v.empresa) if empresa_tem_nome(v.empresa) else None,
-        cargo_na_mensagem=_contem(mensagem, dados.cargo_curto),
+        # currículo geral: não há empresa nem cargo para citar (True = nada a cobrar)
+        empresa_na_mensagem=True
+        if e_geral(dados)
+        else (_contem(mensagem, v.empresa) if empresa_tem_nome(v.empresa) else None),
+        cargo_na_mensagem=e_geral(dados) or _contem(mensagem, dados.cargo_curto),
         tem_principal=_cita_palavra_chave(curriculo, dados.palavra_principal),
         faltam_outras=tuple(p for p in dados.outras_palavras if not _cita_palavra_chave(curriculo, p)),
         palavras_da_mensagem=len(mensagem.split()),

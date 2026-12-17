@@ -19,10 +19,16 @@ class RespostaFalsa:
     status_code: int = 200
     text: str = ""
     url: str = "https://exemplo.com/busca"
+    bruto: bytes | None = None  # os bytes como vieram (padrão: o texto em UTF-8)
+    headers: dict[str, str] = field(default_factory=lambda: {"Content-Type": "text/html; charset=utf-8"})
 
     @property
     def ok(self) -> bool:
         return self.status_code < 400
+
+    @property
+    def content(self) -> bytes:
+        return self.bruto if self.bruto is not None else self.text.encode("utf-8")
 
 
 @dataclass
@@ -55,6 +61,7 @@ class NavegadorFalso:
 
     pedidos: list[str] = field(default_factory=list)
     enviados: list[tuple[str, dict[str, object]]] = field(default_factory=list)
+    destinos: dict[str, str] = field(default_factory=dict)  # link encurtado -> destino
 
     def pegar(self, url: str) -> str:
         if self.erro:
@@ -67,6 +74,12 @@ class NavegadorFalso:
             raise self.erro
         self.enviados.append((url, dict(dados)))
         return self.paginas.get(url, "")
+
+    def destino(self, url: str) -> str:
+        if self.erro:
+            raise self.erro
+        self.pedidos.append(url)
+        return self.destinos.get(url, url)
 
 
 def pagina_gupy(itens: list[dict[str, object]]) -> str:

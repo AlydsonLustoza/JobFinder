@@ -496,8 +496,9 @@ def test_vaga_exclusiva_pcd(titulo: str, descricao: str) -> None:
     nao = avaliar(vaga, criterios_de({**PERFIL, "pcd": False}), HOJE)
     assert nao.descarte == ("vaga exclusiva para PcD (pessoa com deficiência), e a pessoa não é PcD",)
     sem_dizer = avaliar(vaga, CRITERIOS, HOJE)
-    assert sem_dizer.situacao == "verificar"
-    assert any("o perfil não diz se a pessoa é PcD" in a for a in sem_dizer.alertas)
+    assert sem_dizer.descarte == (
+        "vaga exclusiva para PcD (pessoa com deficiência), e o perfil não diz que a pessoa é PcD",
+    )
     sim = avaliar(vaga, criterios_de({**PERFIL, "pcd": True}), HOJE)
     assert sim.descarte == () and not any("PcD" in a for a in sim.alertas)
 

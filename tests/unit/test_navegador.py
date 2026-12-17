@@ -116,3 +116,37 @@ def test_script_de_recaptcha_nao_e_bloqueio() -> None:
 
 def test_agente_mostra_a_versao() -> None:
     assert AGENTE.startswith(f"JobFinder/{versao()} ")
+
+
+def test_pagina_utf8_sem_charset_no_cabecalho() -> None:
+    """O site não diz o charset: a biblioteca supõe latin-1 ("PrÃ©-requisitos"); vale o UTF-8."""
+    bruto = "<p>Pré-requisitos</p>".encode()
+    resposta = RespostaFalsa(200, bruto.decode("latin-1"), BUSCA, bruto, {"Content-Type": "text/html"})
+    assert navegador(SessaoFalsa({BUSCA: resposta})).pegar(BUSCA) == "<p>Pré-requisitos</p>"
+
+
+def test_pagina_latin1_sem_charset_fica_como_veio() -> None:
+    bruto = "<p>Ação</p>".encode("latin-1")
+    resposta = RespostaFalsa(200, "<p>Ação</p>", BUSCA, bruto, {"Content-Type": "text/html"})
+    assert navegador(SessaoFalsa({BUSCA: resposta})).pegar(BUSCA) == "<p>Ação</p>"
+
+
+def test_destino_de_link_encurtado_sem_abrir() -> None:
+    curto = "https://exemplo.com/abc"
+    sessao = SessaoFalsa(
+        {curto: RespostaFalsa(301, "", curto, headers={"Location": "https://destino.com/vaga?x=1"})}
+    )
+    assert navegador(sessao).destino(curto) == "https://destino.com/vaga?x=1"
+    assert "https://destino.com/vaga?x=1" not in sessao.pedidos  # o destino não foi aberto
+    assert navegador(SessaoFalsa({})).destino(curto) == curto  # sem redirecionamento
+
+
+def test_destino_respeita_robots_e_bloqueio() -> None:
+    curto = "https://exemplo.com/abc"
+    proibido = SessaoFalsa(
+        {"https://exemplo.com/robots.txt": RespostaFalsa(200, "User-agent: *\nDisallow: /")}
+    )
+    with pytest.raises(ProibidoPeloRobots):
+        navegador(proibido).destino(curto)
+    with pytest.raises(BloqueioDoSite):
+        navegador(SessaoFalsa({curto: RespostaFalsa(403, "", curto)})).destino(curto)

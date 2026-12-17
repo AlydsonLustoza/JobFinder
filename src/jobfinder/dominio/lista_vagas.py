@@ -5,7 +5,7 @@ from dataclasses import dataclass, fields
 from datetime import date
 
 from jobfinder.dominio.filtros import Avaliacao
-from jobfinder.dominio.texto import uf
+from jobfinder.dominio.texto import normalizar, uf
 from jobfinder.dominio.vaga import Vaga
 
 
@@ -64,6 +64,13 @@ STATUS_VERIFICAR = "verificar"
 STATUS_PERGUNTAR = "perguntar"
 # Status que o sistema escreve sozinho. Qualquer outro (ex.: "candidatado") foi a pessoa que escreveu.
 STATUS_AUTOMATICOS = frozenset({"", STATUS_NOVO, STATUS_VERIFICAR, STATUS_PERGUNTAR})
+STATUS_DESCARTADA = "descartada pela pessoa"
+
+
+def descartada_pela_pessoa(status: str) -> bool:
+    """A pessoa tirou a vaga (status escrito à mão começando por "descart", ex.: "descartada pela pessoa"):
+    sem perguntas sobre ela e fora das boas (decisão do usuário, 2026-12-17)."""
+    return normalizar(status).startswith("descart")
 
 
 def proteger_formula(texto: str) -> str:

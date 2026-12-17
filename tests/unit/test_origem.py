@@ -217,3 +217,12 @@ def test_escolaridade_do_perfil_comprova_graduacao_e_engenheiro() -> None:
     assert "graduacao" not in palavras_da_escolaridade({"nivel": "medio"})
     assert "pós-graduação" in palavras_da_escolaridade({"nivel": "pos", "curso": "Direito"})
     assert palavras_da_escolaridade(None) == ""
+
+
+def test_verbos_comuns_da_mensagem_nao_sao_dados() -> None:
+    origens = montar_origens("# Ana\n\nAtendente.", "", {})
+    texto = (
+        "Acredito que posso contribuir. Trago experiência em atendimento. Atuo com arquivo. "
+        "Envio meu currículo. Emito notas fiscais. **Comportamentais**: proatividade."
+    )
+    assert conferir_origem(texto, "mensagem", origens).achados == []

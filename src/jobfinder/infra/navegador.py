@@ -8,7 +8,7 @@ import time
 import urllib.robotparser
 from collections.abc import Callable, Mapping
 from typing import Protocol
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -19,6 +19,7 @@ AGENTE = f"JobFinder/{versao()} (busca pessoal de emprego, uso nao comercial)"
 SINAIS_DE_BLOQUEIO = ("captcha", "recaptcha", "hcaptcha", "cf-challenge", "are you a robot", "você é um robô")
 SINAIS_DE_LOGIN = ("/login", "/sign_in", "/signin", "/entrar", "login.")
 BLOQUEIO_HTTP = frozenset({401, 403, 429})
+REDIRECIONAMENTO = frozenset({301, 302, 303, 307, 308})
 # Script carregado pela página (ex.: o reCAPTCHA do formulário de candidatura) não é bloqueio:
 # só conta o que aparece fora das tags <script>.
 _SCRIPTS = re.compile(r"<script\b[^>]*>.*?</script\s*>", re.S | re.I)
@@ -34,6 +35,10 @@ class RespostaHTTP(Protocol):
     def url(self) -> str: ...
     @property
     def ok(self) -> bool: ...
+    @property
+    def content(self) -> bytes: ...
+    @property
+    def headers(self) -> Mapping[str, str]: ...
 
 
 class SessaoHTTP(Protocol):
@@ -49,6 +54,18 @@ def criar_sessao() -> requests.Session:
     sessao = requests.Session()
     sessao.headers.update({"User-Agent": AGENTE, "Accept-Language": "pt-BR,pt;q=0.9"})
     return sessao
+
+
+def texto_da_resposta(resp: RespostaHTTP) -> str:
+    """Texto da resposta. Sem charset no cabeçalho, a biblioteca supõe latin-1 e quebra os acentos de
+    página UTF-8 (ex.: as páginas dos programas da Cia de Talentos, 2026-12-17): nesse caso tenta UTF-8
+    primeiro."""
+    if "charset" in resp.headers.get("Content-Type", "").lower():
+        return resp.text
+    try:
+        return resp.content.decode("utf-8")
+    except UnicodeDecodeError:
+        return resp.text
 
 
 def parece_bloqueio(pagina: str) -> bool:
@@ -126,15 +143,31 @@ class NavegadorEducado:
         """POST com ``dados`` em JSON, com as mesmas regras do ``pegar`` (robots.txt, pausa, bloqueio)."""
         return self._pedir(url, dados)
 
+    def destino(self, url: str) -> str:
+        """Para onde um link (ex.: encurtado) leva, sem abrir o destino: um pedido que não segue o
+        redirecionamento. Mesmas regras do ``pegar``. Sem redirecionamento, devolve o próprio endereço."""
+        if not self._regras(url).can_fetch(AGENTE, url):
+            raise ProibidoPeloRobots(f"O robots.txt não permite acessar {url}.")
+        self._esperar()
+        try:
+            resp = self._sessao.get(url, timeout=self._tempo_limite, allow_redirects=False)
+        except requests.RequestException as e:
+            raise ErroDeRede(f"Falha ao acessar {url}: {type(e).__name__}.") from e
+        if resp.status_code in BLOQUEIO_HTTP:
+            raise BloqueioDoSite(f"O site respondeu com erro {resp.status_code} em {url}.")
+        local = resp.headers.get("Location", "") if resp.status_code in REDIRECIONAMENTO else ""
+        return urljoin(url, local) if local else url
+
     def _pedir(self, url: str, dados: Mapping[str, object] | None) -> str:
         if not self._regras(url).can_fetch(AGENTE, url):
             raise ProibidoPeloRobots(f"O robots.txt não permite acessar {url}.")
         resp = self._get(url, dados)
+        texto = texto_da_resposta(resp)
         final = urlsplit(resp.url.lower())
         if any(s in final.netloc + final.path for s in SINAIS_DE_LOGIN):
             raise BloqueioDoSite(f"O site pediu login ({resp.url}). O robô não faz login.")
-        if parece_bloqueio(resp.text):
+        if parece_bloqueio(texto):
             raise BloqueioDoSite(f"O site mostrou um captcha ou verificação de robô em {url}.")
         if not resp.ok:
             raise ErroDeRede(f"O site respondeu com erro {resp.status_code} em {url}.")
-        return resp.text
+        return texto

@@ -25,7 +25,7 @@ Prioridade: código claro e testado, depois seguro, e só então otimizar o que 
 
 **Qualidade**
 - Type hints em tudo; `mypy --strict`, `ruff format` e `ruff check` sem avisos (inclui regras de segurança e proíbe `print`).
-- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 641 testes, 98%).
+- `pytest` (`tests/unit/`, `tests/integracao/`), sem internet; cobertura medida (hoje 677 testes, 98%).
 - Mensagens pela biblioteca `logging`. Erros esperados herdam de `ErroJobFinder` e mostram só a mensagem; nada de `except:` vazio; stack trace só com `--debug`.
 - Ambiente isolado com `uv` (`.venv`), dependências fixadas em `uv.lock`.
 
@@ -54,7 +54,7 @@ python -m uv run pip-audit
 
 - Fases 1 (Base) e 2 (Busca) concluídas. Fases 3 (leitura e nota) e 4 (candidatura) implementadas e testadas de ponta a ponta com duas pessoas fictícias (2026-12-16: 6 candidaturas aprovadas, com DOCX); faltam as conferências manuais (vagas boas; 10 primeiros currículos). Fase 5: `guia`, `perguntas`, `enviada`, `retorno`, `pendentes` e `followup` prontos (script); falta `/interview`.
 - Nota de 0 a 100 desde 2026-12-16 (boa = acima de 60; antes eram letras A a D).
-- Pessoas cadastradas: as fictícias de teste `caio-ficticio-mendes` e `caio-ficticio-mendes-dois` (2026-12-16). O teste com uma pessoa real (2026-12-15 e 16, considerado falha) foi encerrado e a pasta enviada para a Lixeira. Resultados e diagnóstico na seção 0 do plano. Em 2026-12-17, teste com outra pessoa real (Biblioteconomia; remoto ou presencial na região metropolitana de Belém), **pausado** no fim do `/triar`: faltam as respostas dela às perguntas das vagas (`jf.py perguntas`). Os dados dela (currículo original, formulário, respostas, currículo base, vagas e avaliações) ficam guardados em `pessoas/` para testar de novo depois; o id fica só lá, fora do git. Não apagar.
+- Pessoas cadastradas: as fictícias de teste `caio-ficticio-mendes` e `caio-ficticio-mendes-dois` (2026-12-16). O teste com uma pessoa real (2026-12-15 e 16, considerado falha) foi encerrado e a pasta enviada para a Lixeira. Resultados e diagnóstico na seção 0 do plano. Em 2026-12-17, teste com outra pessoa real (Biblioteconomia; remoto ou presencial na região metropolitana de Belém), retomado com os robôs novos e **encerrado** no mesmo dia: perguntas respondidas pelo chat, 9 candidaturas e um currículo geral aprovados, com DOCX (resultado na seção 0 do plano). Os dados dela ficam em `pessoas/` (id só lá, fora do git). Não apagar.
 - Java (Eclipse Temurin 21) gravado em `JAVA_HOME` e no `Path` do usuário em 2026-12-16, para o LanguageTool.
 - Limite de uma busca por dia removido de vez em 2026-12-17 (decisão do usuário); continuam a pausa de 5 s, o robots.txt e as paradas por bloqueio.
 - Em 2026-12-17: robôs do CIEE e da Cia de Talentos (endereços de dados das buscas públicas, autorizados pelo usuário), estágio só do nível que a pessoa cursa, áreas afins pela Cine Brasil do MEC e curso obrigatório diferente = nota 0.
@@ -78,8 +78,9 @@ python -m uv run pip-audit
 - Pessoas fictícias de teste: todos os dados inventados e marcados como fictícios; nunca usar os dados delas para outra pessoa.
 - Registrar a fonte (URL) e a data de coleta de cada vaga.
 - Vaga ambígua (ex.: "remoto" só no título) fica "verificar", com o motivo em Alertas.
+- **Verificar com robô antes de perguntar** (decisão do usuário, 2026-12-17): antes de perguntar algo à pessoa sobre uma vaga, o script tenta ler a página da própria vaga com robô, onde é permitido (o `triar` abre a página das vagas da 99jobs sem texto; o robô da Cia de Talentos abre a página do programa e segue os links encurtados dela até o próprio site). Onde não há robô permitido (página do CIEE, que pede login; Bettha, cujos termos proíbem robôs; sites de empresas), a vaga fica "verificar" e o agente principal pode ler a página pedida pela pessoa, sem login e sem preencher nada.
 - **Requisito incerto: perguntar antes de julgar.** O que a vaga pede e não está no currículo base, nas respostas nem no perfil não descarta nem baixa a nota: a vaga fica "perguntar", e o `jf.py perguntas` (no terminal da pessoa; pelo chat, o agente principal) faz uma pergunta por requisito, agrupando as vagas. Não vale para `requisitos_que_nao_tem`. Só pergunta o que pode mudar o resultado (2026-12-17): se nem com "sim" em todos os incertos a nota passaria de 60, a vaga fica abaixo na hora, sem perguntas.
-- Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; curso de formação pedido pela vaga é comparado pelo script com o curso do perfil (outro curso = "não tem"; se o curso é obrigatório, a nota vai a 0, desde 2026-12-17; "áreas afins" = mesma área específica da Cine Brasil 2018 do INEP/MEC, em `dominio/cine_brasil.py`); nível igual ou maior atende ao pedido, menos no estágio, que é só do nível que a pessoa cursa (médio, técnico ou superior; desde 2026-12-17, `dominio/estagio.py`); nota de 0 a 100, boa = acima de 60 (só as boas seguem para a candidatura); sem metade dos requisitos obrigatórios, nota limitada a 60; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não é PcD; quem pede vagas afirmativas (`vagas_afirmativas`) recebe só vagas abertas a PcD; currículo sem limite de páginas, DOCX em Times New Roman.
+- Regras de negócio decididas pelo usuário (detalhes nas seções 8.2, 9 e 10 do plano): soft skill pedida pela vaga conta como "tem", sem exemplo inventado; curso de formação pedido pela vaga é comparado pelo script com o curso do perfil (outro curso = "não tem"; se o curso é obrigatório, a nota vai a 0, desde 2026-12-17; "áreas afins" = mesma área específica da Cine Brasil 2018 do INEP/MEC, em `dominio/cine_brasil.py`); nível igual ou maior atende ao pedido, menos no estágio, que é só do nível que a pessoa cursa (médio, técnico ou superior; desde 2026-12-17, `dominio/estagio.py`; o semestre mínimo do estágio é só observação); nota de 0 a 100, boa = acima de 60 (só as boas seguem para a candidatura); sem metade dos requisitos obrigatórios, nota limitada a 60; vaga confidencial é descartada; vaga "remota" que pede presença conta como híbrida; vaga exclusiva para PcD sai para quem não disse que é PcD (2026-12-17); quem pede vagas afirmativas (`vagas_afirmativas`) recebe só vagas abertas a PcD; currículo sem limite de páginas, DOCX em Times New Roman.
 - Correção de português: LanguageTool local (`language_tool_python`, `pt-BR`, Java no PATH ou `JAVA_HOME`). Nunca o serviço online.
 
 ## Arquivos de cada pessoa (`pessoas/<id>/`) e quem escreve neles
@@ -107,7 +108,7 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 |---|---|---|
 | perfilador | lê currículo, perfil e respostas; aponta lacunas; grava `curriculo-base.md` e `entrada/habilidades.yml` (nunca o `perfil.yml`) | o mais capaz |
 | leitor-vagas | só vagas que passaram nos filtros: requisitos (tem / não tem / incerto), cargo (0 a 30), empresa identificada, exigências do texto, golpe sutil (a clareza é do script) | Sonnet |
-| redator | `corpo.md` (só o que muda por vaga; o script junta nome, contato obrigatório, Formação e Idiomas; habilidades por último) e `mensagem.md` para UMA vaga, só com currículo base e respostas; rodada 2 corrige o que `conferencia.md` aponta | Opus |
+| redator | `corpo.md` (só o que muda por vaga; o script junta nome, contato obrigatório, Formação e Idiomas; habilidades por último) e `mensagem.md` para UMA vaga, só com currículo base e respostas; rodada 2 corrige o que `conferencia.md` aponta; também o currículo geral (`candidaturas/geral/`: tudo o que a pessoa tem, sem vaga) | Opus |
 | revisor (opcional, só se a pessoa pedir) | só exagero ou mudança de sentido; não tem Write | Sonnet |
 
 ## Scripts: `python jf.py <comando>`
@@ -120,13 +121,14 @@ Agentes e scripts se comunicam por arquivos. Dois agentes nunca escrevem no mesm
 | `curriculo` | encontra o currículo e converte DOCX e PDF para texto (PDF escaneado vai direto para a IA) |
 | `formulario [--refazer]`, `preferencias` | gera o formulário já preenchido; lê as respostas e grava o `perfil.yml` (pergunta 8 vai para `respostas.md`) |
 | `validar`, `resumo` | confere o `perfil.yml`; mostra o perfil em linguagem simples |
-| `buscar [fonte]` | robôs da Gupy, da 99jobs, do CIEE (estágio e aprendiz nas cidades aceitas) e da Cia de Talentos (estágio e trainee, lista inteira uma vez por rodada) para os cargos desejados (com os filtros do site: modalidade; híbrido e presencial só nos estados das cidades aceitas, e na 99jobs só nessas cidades; na 99jobs, também o nível), descrição da 99jobs e filtro. Teste sem pessoa: `--teste "cargo" --saida <pasta>` (fora de `pessoas/`) |
+| `buscar [fonte]` | robôs da Gupy, da 99jobs, do CIEE (estágio e aprendiz nas cidades aceitas) e da Cia de Talentos (estágio e trainee, lista inteira uma vez por rodada; abre a página do programa no próprio site quando a lista não traz os requisitos) para os cargos desejados (com os filtros do site: modalidade; híbrido e presencial só nos estados das cidades aceitas, e na 99jobs só nessas cidades; na 99jobs, também o nível), descrição da 99jobs e filtro. Teste sem pessoa: `--teste "cargo" --saida <pasta>` (fora de `pessoas/`) |
 | `filtrar` | deduplica e aplica os filtros de novo (ex.: depois de mudar o perfil) |
 | `link <endereço>` | lê a página de uma vaga achada pela pessoa e filtra |
-| `triar` | prepara as vagas que o leitor-vagas ainda não leu, em lotes de 20 |
+| `triar [--sem-internet]` | antes, tenta abrir com robô a página das vagas que vieram sem texto (99jobs); depois prepara as vagas que o leitor-vagas ainda não leu, em lotes de 20 |
 | `nota` | nota de 0 a 100 (boa = acima de 60), status no `vagas.csv` e perguntas em `perguntas.md` |
 | `responder "<requisito>" sim\|nao [detalhes]` | grava a resposta da pessoa; a nota é refeita sem IA |
 | `preparar [<código> ...] [--boas] [--forcar]` | sem código: lista as vagas boas (nota acima de 60); com código: cria a pasta da candidatura (só as boas, salvo `--forcar`) |
+| `geral` | prepara o currículo geral (com tudo, sem vaga) em `candidaturas/geral/`; o redator escreve, e `conferir geral` e `docx geral` funcionam como numa candidatura (sem cobrar empresa e cargo); não entra no acompanhamento nem no guia |
 | `conferir <código>` | monta o `curriculo.md` (partes fixas + `corpo.md`); trava contra invenção, cargo trocado na experiência, empresa e cargo, palavra-chave, português → `conferencia.md`; corrige sozinho erro de acento com uma só correção |
 | `confirmar "<dado>" sim\|nao [detalhes] [--vaga <código>]` | grava a resposta sobre um dado sem origem; "não" com `--vaga` já tira o dado dos itens curtos de lista do currículo |
 | `docx <código>` | gera `curriculo.docx`; avisa se o texto não foi aprovado ou mudou depois da conferência |

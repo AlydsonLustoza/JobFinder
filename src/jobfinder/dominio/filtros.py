@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from jobfinder.dominio.estagio import estudo_do_perfil, motivo_de_descarte
+from jobfinder.dominio.estagio import alerta_de_semestre, estudo_do_perfil, motivo_de_descarte
 from jobfinder.dominio.municipios import SEM_MUNICIPIOS, Municipios, local_no_titulo, municipios_no_titulo
 from jobfinder.dominio.perfil import MODALIDADES, NIVEIS, REGIMES
 from jobfinder.dominio.texto import (
@@ -57,7 +57,7 @@ SO_COMISSAO: tuple[str, ...] = (
 PCD: tuple[str, ...] = (
     "pcd", "pessoa com deficiencia", "pessoas com deficiencia", "profissionais com deficiencia",
 )  # fmt: skip
-# Vaga só para PcD (decisão do usuário, 2026-12-16): sai para quem disse no formulário que não é PcD.
+# Vaga só para PcD (decisão do usuário, 2026-12-16; 2026-12-17): sai para quem não disse que é PcD.
 _EXCLUSIVA_PCD = re.compile(
     r"\bexclusiv[ao]s?(?: (?:para|a|aos|as))? "
     r"(?:pcds?\b|(?:profissionais|pessoas|candidat[oa]s) com deficiencia)"
@@ -324,11 +324,12 @@ class _Juiz:
         if suspeito := _achar(SUSPEITO, self.texto):
             self.alertas.append(f"sinal suspeito: '{suspeito}' (confira a empresa antes de mandar dados)")
         if _EXCLUSIVA_PCD.search(self.texto):
+            # só passa para quem disse que é PcD (decisão do usuário, 2026-12-17: sem dizer = não é)
             if self.criterios.pcd is False:
                 self.descarte.append("vaga exclusiva para PcD (pessoa com deficiência), e a pessoa não é PcD")
             elif self.criterios.pcd is None:
-                self.alertas.append(
-                    "vaga exclusiva para PcD (pessoa com deficiência): o perfil não diz se a pessoa é PcD"
+                self.descarte.append(
+                    "vaga exclusiva para PcD (pessoa com deficiência), e o perfil não diz que a pessoa é PcD"
                 )
         elif _achar(PCD, self.titulo):
             self.alertas.append("vaga afirmativa ou exclusiva para PcD (pessoa com deficiência): confira")
@@ -359,6 +360,8 @@ class _Juiz:
     def estagio(self) -> None:
         if motivo := motivo_de_descarte(self.vaga, self.criterios.estudo):
             self.descarte.append(motivo)
+        if alerta := alerta_de_semestre(self.vaga):
+            self.alertas.append(alerta)
 
     def empresa(self) -> None:
         nome = normalizar(self.vaga.empresa)

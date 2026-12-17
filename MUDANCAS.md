@@ -4,6 +4,18 @@ A versão do JobFinder é a **data em que saiu** (ano.mês.dia, ex.: `2026.12.17
 
 A versão mais nova fica no topo. Cada versão tem uma marca no GitHub com o mesmo número.
 
+## 2026.12.17.2
+
+- **Cia de Talentos:** quando a lista do site não traz os requisitos de um programa, o robô abre a página do programa (só as que ficam no próprio site da Cia de Talentos) e junta o texto dela à descrição. Assim a IA lê os pré-requisitos de verdade, em vez de dar nota só pelo nome do cargo.
+- **Acentos:** páginas que não informam o tipo de letra no cabeçalho são lidas como UTF-8, sem quebrar os acentos (valia para todos os robôs).
+- **Vaga tirada pela pessoa:** se a pessoa escreve na coluna Status da lista um status que começa com "descart" (ex.: "descartada pela pessoa"), a vaga para de gerar perguntas e sai da lista das boas.
+- **Vagas exclusivas para PcD:** só passam para quem disse que é PcD. Antes, se o perfil não dizia nada, a vaga ficava para conferir; agora sai.
+- **Verificar antes de perguntar:** o `triar` agora tenta abrir com robô a página das vagas que vieram sem texto antes de a IA ler (e antes de qualquer pergunta). O robô da Cia de Talentos também segue os links encurtados dela, mas só abre a página se ela fica no próprio site.
+- **99jobs:** páginas que antes davam "sem descrição" agora são lidas (o texto vinha com quebras de linha que o programa recusava).
+- **Conferência:** o nome da empresa e o título da vaga, escritos como a vaga publicou (ex.: "AGENCIA", "Estagio"), não reprovam mais por português; "Acredito" e "Trago" na mensagem não viram dado para confirmar.
+- **Currículo geral:** `python jf.py geral` prepara um currículo com todas as informações da pessoa, sem vaga, mais genérico (para cadastro em sites ou quando não há vaga específica). Passa pela mesma conferência e vira DOCX em `candidaturas/geral/`.
+- **Semestre mínimo:** estágio que pede "a partir do 7º semestre" (o CIEE informa isso) ganha uma observação para conferir o semestre da pessoa. A vaga não é descartada, porque o perfil não guarda o semestre.
+
 ## 2026.12.17
 
 **Busca**

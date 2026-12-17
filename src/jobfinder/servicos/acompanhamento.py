@@ -16,7 +16,7 @@ from jobfinder.dominio.acompanhamento import (
     texto_do_acompanhamento,
     texto_do_followup,
 )
-from jobfinder.dominio.candidatura import PASTA_CANDIDATURAS
+from jobfinder.dominio.candidatura import CODIGO_GERAL, PASTA_CANDIDATURAS
 from jobfinder.dominio.erros import EntradaInvalida
 from jobfinder.dominio.pessoa import Pessoa
 from jobfinder.servicos.candidatura import achar_candidatura, ler_candidatura
@@ -56,8 +56,10 @@ def _candidatura(repo: RepositorioPessoas, pessoa: Pessoa, pasta: str) -> Candid
 
 
 def ler_todas(repo: RepositorioPessoas, pessoa: Pessoa) -> list[Candidatura]:
-    """Todas as candidaturas preparadas, sem gravar nada."""
-    return [_candidatura(repo, pessoa, p) for p in repo.pastas(pessoa, PASTA_CANDIDATURAS)]
+    """Todas as candidaturas preparadas, sem gravar nada (o currículo geral não é candidatura)."""
+    return [
+        _candidatura(repo, pessoa, p) for p in repo.pastas(pessoa, PASTA_CANDIDATURAS) if p != CODIGO_GERAL
+    ]
 
 
 def marcar_enviada(

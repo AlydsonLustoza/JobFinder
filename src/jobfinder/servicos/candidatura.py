@@ -11,9 +11,11 @@ from jobfinder.contratos import ArmazemDeVagas, Corretor, EscritorDeDocx, Reposi
 from jobfinder.dominio.candidatura import (
     PASTA_CANDIDATURAS,
     DadosDaCandidatura,
+    dados_do_geral,
     ler_dados,
     montar_dados,
     texto_da_vaga,
+    texto_do_geral,
 )
 from jobfinder.dominio.conferencia import (
     TITULO_CONFIRMAR,
@@ -117,6 +119,20 @@ def preparar(
         dados = replace(dados, pasta=existente)
     pasta = f"{PASTA_CANDIDATURAS}/{dados.pasta}"
     repo.gravar_texto(pessoa, f"{pasta}/{VAGA_MD}", texto_da_vaga(dados))
+    repo.gravar_texto(
+        pessoa, f"{pasta}/{VAGA_JSON}", json.dumps(dados.para_dict(), ensure_ascii=False, indent=2)
+    )
+    return dados
+
+
+def preparar_geral(
+    repo: RepositorioPessoas, pessoa: Pessoa, cargos: Sequence[str], hoje: date
+) -> DadosDaCandidatura:
+    """Cria candidaturas/geral/ (vaga.md e vaga.json) para o currículo geral, sem vaga. Nunca apaga o que
+    o redator já escreveu."""
+    dados = dados_do_geral(cargos, hoje.isoformat())
+    pasta = f"{PASTA_CANDIDATURAS}/{dados.pasta}"
+    repo.gravar_texto(pessoa, f"{pasta}/{VAGA_MD}", texto_do_geral(cargos, hoje.isoformat()))
     repo.gravar_texto(
         pessoa, f"{pasta}/{VAGA_JSON}", json.dumps(dados.para_dict(), ensure_ascii=False, indent=2)
     )

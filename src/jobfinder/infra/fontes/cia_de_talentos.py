@@ -10,23 +10,42 @@ inscrição é sempre feita pela pessoa.
 Como vem tudo num pedido só, o robô lê a lista uma vez por rodada (no primeiro termo), sem filtro de
 cargo: são poucos processos (35 em 2026-12-17) e o filtro e o leitor-vagas decidem. Processos com as
 inscrições encerradas ficam de fora.
+
+A lista traz só o tipo de contratação de muitos programas, sem os requisitos (2026-12-17). Para esses,
+o robô abre a página do programa (o "hotsite") e junta o texto dela à descrição, só quando a página fica
+no próprio site da Cia de Talentos (ciadetalentos.com.br e subdomínios; robots.txt libera tudo). Link
+encurtado (marketing.ciadetalentos.com, um Bitly) é seguido só até ver o destino, sem abri-lo; se o
+destino fica no site da Cia de Talentos, a página é aberta. Página em site de outra empresa (vale.com,
+bettha.com, cujos termos proíbem robôs...) não é aberta: o leitor-vagas fica com o pouco que há.
+Até ``MAXIMO_DE_PAGINAS`` páginas por rodada, com a pausa de sempre.
 """
 
 import json
+import logging
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 from jobfinder.contratos import Navegador
-from jobfinder.dominio.erros import PaginaMudou
+from jobfinder.dominio.erros import BloqueioDoSite, ErroDeRede, PaginaMudou, ProibidoPeloRobots
 from jobfinder.dominio.filtros import SEM_RECORTE, Recorte
 from jobfinder.dominio.texto import limpar, normalizar, texto_de_html
 from jobfinder.dominio.vaga import Vaga
+from jobfinder.infra.fontes import pagina_vaga
+
+log = logging.getLogger(__name__)
 
 NOME = "ciadetalentos"
 BUSCA = "https://vagas.ciadetalentos.com.br/applicant/rest/applicant/authentication/filter"
 DADOS = {"locale": "pt"}
+DOMINIO = "ciadetalentos.com.br"
+ENCURTADOR = "marketing.ciadetalentos.com"
+DESCRICAO_CURTA = 600  # descrição menor que isso (só tipo de contratação e programa): abrir a página
+MAXIMO_DE_PAGINAS = 20
+TEXTO_DA_PAGINA = pagina_vaga.MAXIMO_DE_TEXTO  # os pré-requisitos podem vir depois de 8 mil caracteres
 
 CONTRATO = {
     "estagio superior": "estagio",
@@ -111,6 +130,36 @@ def interpretar(resposta: str, pagina_busca: str, hoje: date) -> list[Vaga]:
     ]
 
 
+def _host(url: str) -> str:
+    return (urlsplit(url).hostname or "").lower()
+
+
+def no_site(url: str) -> bool:
+    """O endereço fica no site da Cia de Talentos (https, ciadetalentos.com.br ou subdomínio)?"""
+    partes = urlsplit(url)
+    host = (partes.hostname or "").lower()
+    return partes.scheme == "https" and (host == DOMINIO or host.endswith("." + DOMINIO))
+
+
+def encurtado(url: str) -> bool:
+    """Link encurtado da Cia de Talentos (Bitly, robots.txt libera): pode levar ao site dela ou a outro."""
+    partes = urlsplit(url)
+    return partes.scheme == "https" and (partes.hostname or "").lower() == ENCURTADOR
+
+
+def abrir_pagina(vaga: Vaga) -> bool:
+    """A lista não trouxe os requisitos e a página do programa fica (ou pode ficar) no site dela?"""
+    return len(vaga.descricao) < DESCRICAO_CURTA and (no_site(vaga.link) or encurtado(vaga.link))
+
+
+def com_a_pagina(vaga: Vaga, pagina: str) -> Vaga:
+    """Junta o texto da página do programa à descrição. Função pura (sem rede)."""
+    texto = pagina_vaga.interpretar(pagina).descricao[:TEXTO_DA_PAGINA]
+    if not texto:
+        return vaga
+    return replace(vaga, descricao=f"{vaga.descricao} Página do programa: {texto}".strip())
+
+
 class FonteCiaDeTalentos:
     nome = NOME
     filtra_estado = False
@@ -129,4 +178,29 @@ class FonteCiaDeTalentos:
         if self._lida or pagina > 1:
             return []
         self._lida = True
-        return interpretar(navegador.enviar(BUSCA, DADOS), BUSCA, self._hoje())
+        vagas = interpretar(navegador.enviar(BUSCA, DADOS), BUSCA, self._hoje())
+        return self._completar(navegador, vagas)
+
+    def _completar(self, navegador: Navegador, vagas: list[Vaga]) -> list[Vaga]:
+        """Abre a página dos programas sem requisitos na lista. Bloqueio ou robots.txt num endereço: não
+        abre mais nada nele (cada programa tem o seu subdomínio), mas segue nos outros e fica com a lista;
+        erro de rede numa página: segue para a próxima."""
+        completas: list[Vaga] = []
+        abertas = 0
+        barrados: set[str] = set()
+        for lida in vagas:
+            vaga = lida
+            if abertas < MAXIMO_DE_PAGINAS and abrir_pagina(lida) and _host(lida.link) not in barrados:
+                abertas += 1
+                alvo = lida.link
+                try:
+                    alvo = navegador.destino(lida.link) if encurtado(lida.link) else lida.link
+                    if no_site(alvo) and _host(alvo) not in barrados:  # site de outra empresa: não abre
+                        vaga = com_a_pagina(lida, navegador.pegar(alvo))
+                except (BloqueioDoSite, ProibidoPeloRobots) as e:
+                    log.warning("  %s: não abro mais páginas em %s: %s", NOME, _host(alvo), e)
+                    barrados.add(_host(alvo))
+                except ErroDeRede as e:
+                    log.info("  %s: não abri %s: %s", NOME, lida.link, e)
+            completas.append(vaga)
+        return completas

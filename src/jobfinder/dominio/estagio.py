@@ -77,3 +77,28 @@ def motivo_de_descarte(vaga: Vaga, estudo: str) -> str | None:
         return None
     pedidos = " ou ".join(TEXTO[n] for n in NIVEIS_DE_ESTAGIO if n in niveis)
     return f"estágio de {pedidos}, e a pessoa está no {TEXTO[estudo]}"
+
+
+# "Semestre: a partir do 7º" (escrito pelo robô do CIEE), "a partir do 5º semestre", "cursando a partir do
+# 3º período", "do 4º ao 8º semestre"
+_SEMESTRE = re.compile(
+    r"\b(?:semestre:\s*a partir do\s*(\d{1,2})\s*[ºo°]?"
+    r"|a partir do\s*(\d{1,2})\s*[ºo°]?\s*(?:semestre|periodo)"
+    r"|do\s*(\d{1,2})\s*[ºo°]?\s*ao\s*\d{1,2}\s*[ºo°]?\s*(?:semestre|periodo))"
+)
+
+
+def semestre_minimo(vaga: Vaga) -> int | None:
+    """Semestre (ou período) mínimo que o estágio pede, pelo texto; None se não diz ou não é estágio."""
+    if not e_estagio(vaga):
+        return None
+    achado = _SEMESTRE.search(normalizar(f"{vaga.titulo} | {vaga.descricao}"))
+    numero = next((g for g in achado.groups() if g), None) if achado else None
+    return int(numero) if numero and int(numero) > 1 else None
+
+
+def alerta_de_semestre(vaga: Vaga) -> str | None:
+    """Só uma observação (decisão do usuário, 2026-12-17): o perfil não guarda o semestre da pessoa,
+    então a vaga não é descartada nem perguntada por isso."""
+    minimo = semestre_minimo(vaga)
+    return f"pede a partir do {minimo}º semestre: confira em que semestre a pessoa está" if minimo else None

@@ -116,7 +116,7 @@ Robô só onde os termos de uso não proíbem robôs e o robots.txt não bloquei
 | Gupy | robô ([gupy.py](src/jobfinder/infra/fontes/gupy.py)): 100 vagas por pedido, filtro de modalidade e de estado |
 | 99jobs | robô ([n99jobs.py](src/jobfinder/infra/fontes/n99jobs.py)): filtros de modalidade, estado, cidade, nível e vagas afirmativas para PcD |
 | CIEE | robô ([ciee.py](src/jobfinder/infra/fontes/ciee.py)): estágio e jovem aprendiz da Vitrine de Vagas pública, por cidade aceita (só híbrido ou presencial) |
-| Cia de Talentos | robô ([cia_de_talentos.py](src/jobfinder/infra/fontes/cia_de_talentos.py)): programas de estágio e trainee do Painel de Vagas público, lista inteira uma vez por rodada, sem os encerrados |
+| Cia de Talentos | robô ([cia_de_talentos.py](src/jobfinder/infra/fontes/cia_de_talentos.py)): programas de estágio e trainee do Painel de Vagas público, lista inteira uma vez por rodada, sem os encerrados; abre a página do programa no próprio site quando a lista não traz os requisitos |
 | InfoJobs, Indeed, Vagas.com, Catho, Glassdoor | só link colado (`jf.py link`), uma vaga por vez, a pedido da pessoa |
 
 Limites dos robôs: até `paginas_por_cargo` páginas por cargo (padrão 3), pausa de 5 segundos entre páginas, sem login (no CIEE, na Cia de Talentos e na Gupy, só o endereço de dados que a busca pública usa, com autorização do usuário), e param na hora diante de bloqueio ou captcha. Estágio só passa se for do nível que a pessoa cursa (médio, técnico ou superior). A verificação de cada site e os limites completos estão em [Fontes de vagas](PLANO-busca-emprego.md#6-fontes-de-vagas).
