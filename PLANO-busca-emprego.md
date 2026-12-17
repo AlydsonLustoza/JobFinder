@@ -1,4 +1,4 @@
-# Plano v4: sistema de busca de emprego (scripts primeiro, IA só onde for preciso, várias pessoas)
+# Plano: sistema de busca de emprego (scripts primeiro, IA só onde for preciso, várias pessoas)
 
 Objetivo: cada pessoa envia o currículo e responde algumas perguntas. O sistema busca vagas e gera uma versão do currículo ajustada para cada vaga. O envio das candidaturas é sempre manual.
 

@@ -1,6 +1,6 @@
 [project]
 name = "jobfinder"
-version = "0.2.0"
+version = "2026.12.17"  # data da versão (AAAA.MM.DD); o que mudou: MUDANCAS.md
 description = "Busca de emprego assistida, para várias pessoas"
 readme = "README.md"
 requires-python = ">=3.12"

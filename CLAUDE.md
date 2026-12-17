@@ -47,6 +47,7 @@ python -m uv run pip-audit
 **Git e GitHub**
 - Repositório privado https://github.com/AlydsonLustoza/JobFinder (branch `main`); `gh` instalado e logado.
 - Commit e push só quando o usuário pedir. Nunca pular o pre-commit (`--no-verify`).
+- **Versão = data** (decisão do usuário, 2026-12-17): `AAAA.MM.DD` no `version` do `pyproject.toml`, o único lugar com o número (`jobfinder.versao` lê de lá; `jf.py --versao` mostra). Em cada push com mudança no programa: a versão passa a ser a data do dia (segunda versão no mesmo dia: `.2`), `uv lock`, uma entrada em `MUDANCAS.md` em linguagem simples (a mais nova no topo) e a marca no git com o mesmo número (`git tag -a AAAA.MM.DD`, enviada com o push). O plano não tem número próprio.
 - `pessoas/`, `.pessoa-ativa`, `.env` e `.venv` nunca vão para o git. Antes de cada commit, conferir que nenhum dado pessoal ou segredo entrou.
 
 ## Situação atual (2026-12-17)

@@ -556,3 +556,10 @@ def test_guia_e_perguntas(
     monkeypatch.setattr("builtins.input", parar)
     assert rodar(tmp_path, "perguntas") == 0
     assert "Parou antes do fim" in capsys.readouterr().out
+
+
+def test_versao(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        rodar(tmp_path, "--versao")
+    saida = capsys.readouterr().out.strip()
+    assert saida.startswith("JobFinder 20")  # a data da versão: AAAA.MM.DD

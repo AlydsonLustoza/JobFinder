@@ -66,6 +66,7 @@ from jobfinder.infra.municipios import carregar_municipios
 from jobfinder.infra.navegador import NavegadorEducado, criar_sessao
 from jobfinder.infra.repositorio_pessoas import RepositorioPessoasArquivos
 from jobfinder.servicos import acompanhamento, busca, candidatura, filtro, guia, pessoas, setup
+from jobfinder.versao import versao
 
 TAMANHO_DO_LOTE = 20  # vagas por chamada do leitor-vagas (seção 8.1 do plano)
 log = logging.getLogger("jobfinder")
@@ -693,6 +694,12 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="jf", description="JobFinder: busca de emprego assistida.")
     p.add_argument(
         "--debug", action="store_true", help="mostra detalhes técnicos (para quem mantém o sistema)"
+    )
+    p.add_argument(
+        "--versao",
+        action="version",
+        version=f"JobFinder {versao()}",
+        help="mostra a versão (a data em que saiu)",
     )
     sub = p.add_subparsers(dest="comando", required=True)
 

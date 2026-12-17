@@ -22,6 +22,7 @@ Projeto de uso pessoal, não comercial.
 - [Desenvolvimento](#desenvolvimento)
 - [Privacidade](#privacidade)
 - [Situação atual](#situação-atual)
+- [Versões](#versões)
 
 ## Como funciona
 
@@ -137,6 +138,7 @@ Limites dos robôs: até `paginas_por_cargo` páginas por cargo (padrão 3), pau
 | [src/jobfinder/contratos.py](src/jobfinder/contratos.py) | as interfaces entre as camadas |
 | [modelos/perfil-modelo.yml](modelos/perfil-modelo.yml) | o modelo do perfil de cada pessoa |
 | [tests](tests) | testes unitários e de integração, sem internet |
+| [MUDANCAS.md](MUDANCAS.md) | o que mudou em cada versão |
 | `pessoas/` | os dados de cada pessoa (fora do git) |
 
 Quem escreve em cada arquivo da pasta de uma pessoa: [CLAUDE.md](CLAUDE.md#arquivos-de-cada-pessoa-pessoasid-e-quem-escreve-neles).
@@ -162,4 +164,8 @@ python -m uv run pip-audit
 
 ## Situação atual
 
-Fases 1 (base) e 2 (busca) concluídas; fases 3 (nota) e 4 (candidatura) implementadas e testadas de ponta a ponta com duas pessoas fictícias (2026-12-16), faltando as conferências manuais; fase 5 (rotina) em andamento, com o `guia` e o `perguntas` conduzindo o processo. Detalhes e pendências: [Situação atual do plano](PLANO-busca-emprego.md#0-situação-atual-2026-12-16).
+Fases 1 (base) e 2 (busca) concluídas; fases 3 (nota) e 4 (candidatura) implementadas e testadas de ponta a ponta com duas pessoas fictícias (2026-12-16), faltando as conferências manuais; fase 5 (rotina) em andamento, com o `guia` e o `perguntas` conduzindo o processo. Em 2026-12-17, testes com uma pessoa real (híbrido e presencial) e dois sites novos (CIEE e Cia de Talentos). Detalhes e pendências: [Situação atual do plano](PLANO-busca-emprego.md#0-situação-atual-2026-12-17).
+
+## Versões
+
+A versão é a data em que saiu (ano.mês.dia, ex.: `2026.12.17`; uma segunda no mesmo dia ganha `.2`). Para ver a sua: `python jf.py --versao`. O que mudou em cada uma: [MUDANCAS.md](MUDANCAS.md).

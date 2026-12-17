@@ -3,6 +3,7 @@ import requests
 
 from jobfinder.dominio.erros import BloqueioDoSite, ErroDeRede, ProibidoPeloRobots
 from jobfinder.infra.navegador import AGENTE, NavegadorEducado, criar_sessao, parece_bloqueio
+from jobfinder.versao import versao
 from tests.conftest import RespostaFalsa, SessaoFalsa
 
 ROBOTS = "https://x.com/robots.txt"
@@ -111,3 +112,7 @@ def test_script_de_recaptcha_nao_e_bloqueio() -> None:
     assert not parece_bloqueio("<script>var captcha = 1;</script><p>Atendente</p>")
     assert parece_bloqueio("<script src=x.js></script><div class='g-recaptcha'></div>")
     assert parece_bloqueio("<title>Are you a robot?</title>")
+
+
+def test_agente_mostra_a_versao() -> None:
+    assert AGENTE.startswith(f"JobFinder/{versao()} ")

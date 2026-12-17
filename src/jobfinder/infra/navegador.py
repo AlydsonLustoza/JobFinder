@@ -13,8 +13,9 @@ from urllib.parse import urlsplit
 import requests
 
 from jobfinder.dominio.erros import BloqueioDoSite, ErroDeRede, ProibidoPeloRobots
+from jobfinder.versao import versao
 
-AGENTE = "JobFinder/0.2 (busca pessoal de emprego, uso nao comercial)"
+AGENTE = f"JobFinder/{versao()} (busca pessoal de emprego, uso nao comercial)"
 SINAIS_DE_BLOQUEIO = ("captcha", "recaptcha", "hcaptcha", "cf-challenge", "are you a robot", "você é um robô")
 SINAIS_DE_LOGIN = ("/login", "/sign_in", "/signin", "/entrar", "login.")
 BLOQUEIO_HTTP = frozenset({401, 403, 429})
