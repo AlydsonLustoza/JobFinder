@@ -4,6 +4,13 @@ A versão do JobFinder é a **data em que saiu** (ano.mês.dia, ex.: `2026.12.17
 
 A versão mais nova fica no topo. Cada versão tem uma marca no GitHub com o mesmo número.
 
+## 2026.12.17.3
+
+- **Guia de uso:** novo documento `GUIA-DE-USO.md`, em linguagem simples, com o que é preciso para o programa funcionar, a instalação passo a passo, o dia a dia (do cadastro ao acompanhamento das candidaturas) e os problemas comuns.
+- **Como rodar os comandos:** o README e o guia agora explicam que os comandos usam o ambiente do projeto (`python -m uv run jf.py <comando>`, ou o `.venv` ativado). Antes, num computador novo, `python jf.py` podia dar erro de biblioteca não encontrada.
+- **Número da versão num lugar só:** saiu um número antigo (`0.2.0`) que ainda estava no código; a versão fica só no `pyproject.toml`.
+- **Repositório público:** o projeto passou a ser público no GitHub, com os commits assinados pelo e-mail anônimo do GitHub.
+
 ## 2026.12.17.2
 
 - **Cia de Talentos:** quando a lista do site não traz os requisitos de um programa, o robô abre a página do programa (só as que ficam no próprio site da Cia de Talentos) e junta o texto dela à descrição. Assim a IA lê os pré-requisitos de verdade, em vez de dar nota só pelo nome do cargo.

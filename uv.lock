@@ -453,7 +453,7 @@ wheels = [
 
 [[package]]
 name = "jobfinder"
-version = "2026.12.17.2"
+version = "2026.12.17.3"
 source = { editable = "." }
 dependencies = [
     { name = "language-tool-python" },

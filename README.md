@@ -10,8 +10,11 @@ O que o JobFinder **nunca** faz:
 
 Projeto de uso pessoal, não comercial.
 
+**Vai usar o programa?** Leia o [Guia de uso](GUIA-DE-USO.md): requisitos, instalação passo a passo, o dia a dia e problemas comuns.
+
 ## Sumário
 
+- [Guia de uso (documento separado)](GUIA-DE-USO.md)
 - [Como funciona](#como-funciona)
 - [Instalação](#instalação)
 - [Passo a passo](#passo-a-passo)
@@ -55,7 +58,7 @@ Isso cria a pasta `.venv` com as dependências fixadas no [uv.lock](uv.lock). De
 python -m uv run python -c "import language_tool_python as l; l.LanguageTool('pt-BR').close()"
 ```
 
-Os comandos de IA (`/setup`, `/triar`, `/apply`, `/pessoa`) rodam dentro do [Claude Code](https://claude.com/claude-code), aberto na pasta do projeto.
+Os comandos de script usam o Python do ambiente do projeto: `python -m uv run jf.py <comando>`, ou ative o ambiente (`.venv\Scripts\Activate.ps1`) e use `python jf.py <comando>`. Os comandos de IA (`/setup`, `/triar`, `/apply`, `/pessoa`) rodam dentro do [Claude Code](https://claude.com/claude-code), aberto na pasta do projeto. Instalação detalhada: [Guia de uso](GUIA-DE-USO.md#3-instalação-uma-vez-só).
 
 ## Passo a passo
 
@@ -138,6 +141,7 @@ Limites dos robôs: até `paginas_por_cargo` páginas por cargo (padrão 3), pau
 | [src/jobfinder/contratos.py](src/jobfinder/contratos.py) | as interfaces entre as camadas |
 | [modelos/perfil-modelo.yml](modelos/perfil-modelo.yml) | o modelo do perfil de cada pessoa |
 | [tests](tests) | testes unitários e de integração, sem internet |
+| [GUIA-DE-USO.md](GUIA-DE-USO.md) | guia para quem usa o programa |
 | [MUDANCAS.md](MUDANCAS.md) | o que mudou em cada versão |
 | `pessoas/` | os dados de cada pessoa (fora do git) |
 

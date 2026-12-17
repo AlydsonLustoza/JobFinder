@@ -1,6 +1,6 @@
 # JobFinder: busca de emprego assistida, para várias pessoas
 
-Lê o currículo de uma pessoa, busca vagas e gera currículos e mensagens ajustados para cada vaga. Cada pessoa tem a própria escolaridade, os próprios cargos desejados e os próprios filtros. Desenho do sistema e regras de negócio (filtros, nota, conferência): `PLANO-busca-emprego.md`; a seção 0 mostra a situação de cada fase e as pendências.
+Lê o currículo de uma pessoa, busca vagas e gera currículos e mensagens ajustados para cada vaga. Cada pessoa tem a própria escolaridade, os próprios cargos desejados e os próprios filtros. Desenho do sistema e regras de negócio (filtros, nota, conferência): `PLANO-busca-emprego.md`; a seção 0 mostra a situação de cada fase e as pendências. Guia para quem usa (requisitos, instalação, dia a dia): `GUIA-DE-USO.md`; manter atualizado quando um comando, requisito ou passo mudar.
 
 ## Script primeiro, IA só onde for preciso (muito importante)
 
@@ -45,7 +45,7 @@ python -m uv run pip-audit
 ```
 
 **Git e GitHub**
-- Repositório privado https://github.com/AlydsonLustoza/JobFinder (branch `main`); `gh` instalado e logado.
+- Repositório público https://github.com/AlydsonLustoza/JobFinder (desde 2026-12-17; branch `main`); `gh` instalado e logado. Commits com o e-mail anônimo do GitHub (`user.email` deste repositório), nunca o e-mail pessoal.
 - Commit e push só quando o usuário pedir. Nunca pular o pre-commit (`--no-verify`).
 - **Versão = data** (decisão do usuário, 2026-12-17): `AAAA.MM.DD` no `version` do `pyproject.toml`, o único lugar com o número (`jobfinder.versao` lê de lá; `jf.py --versao` mostra). Em cada push com mudança no programa: a versão passa a ser a data do dia (segunda versão no mesmo dia: `.2`), `uv lock`, uma entrada em `MUDANCAS.md` em linguagem simples (a mais nova no topo) e a marca no git com o mesmo número (`git tag -a AAAA.MM.DD`, enviada com o push). O plano não tem número próprio.
 - `pessoas/`, `.pessoa-ativa`, `.env` e `.venv` nunca vão para o git. Antes de cada commit, conferir que nenhum dado pessoal ou segredo entrou.
